@@ -1,0 +1,30 @@
+{
+  "player_name": "ptm",
+  "games_analyzed": 2428,
+  "weighted_moves_analyzed": 141144,
+  "avg_rating": 757.6,
+  "estimated_acpl": 98.3,
+  "aggression": 1.333,
+  "trade_bias": 2.53,
+  "knight_bias": 1.033,
+  "bishop_bias": 0.967,
+  "castling_bonus": 1.077,
+  "pawn_advance": 0.924,
+  "temperature": 57.0,
+  "search_depth_cap": 4,
+  "multipv_candidates": 4,
+  "book_max_ply": 24,
+  "weights": {
+    "hegdeptm": 3,
+    "hptm9": 3,
+    "yourancestor9th": 3,
+    "payptm": 3,
+    "wemetbychance_hi": 1
+  },
+  "stats": {
+    "capture_rate": 0.24,
+    "check_rate": 0.106,
+    "castle_rate": 0.504,
+    "q_trade_rate": 0.487
+  }
+}

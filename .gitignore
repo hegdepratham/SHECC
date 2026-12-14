@@ -1,0 +1,15 @@
+# Build & packaging artifacts
+build/
+dist/
+*.exe
+*.spec
+*.lnk
+
+# Python cache
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Large local/raw PGN dumps (keep opening_book.tsv, style_profile.json, db_state.json.gz)
+data/*.pgn
