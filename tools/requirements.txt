@@ -1,1 +1,2 @@
 python-chess>=1.10.0
+pillow>=10.0.0
