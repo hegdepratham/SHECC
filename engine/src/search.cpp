@@ -27,6 +27,14 @@ void SearchEngine::clear() {
     }
 }
 
+void SearchEngine::set_seed(uint64_t seed) {
+    if (seed == 0) {
+        rng_.seed(std::random_device{}());
+    } else {
+        rng_.seed(seed);
+    }
+}
+
 int SearchEngine::score_to_tt(int score, int ply) {
     if (score > MATE_SCORE - 500) return score + ply;
     if (score < -MATE_SCORE + 500) return score - ply;
@@ -278,9 +286,31 @@ Move SearchEngine::find_best_move(Board& board,
         return legal_moves[0];
     }
 
-    // 1. Opening Book Probe
-    if (use_book && book != nullptr && game_ply <= style.book_max_ply) {
-        Move bm = book->probe(board.hash(), rng_);
+    // Effective mode & style configuration
+    const bool engine_only = (limits.play_mode == "engine");
+    const bool stronger_self = (limits.play_mode == "stronger_self");
+    StyleProfile eff_style = engine_only ? StyleProfile{} : style;
+    const double strength_ratio = std::clamp(limits.clone_strength, 0, 100) / 100.0;
+    bool eff_use_book = use_book && !engine_only && (limits.clone_strength >= 10);
+
+    if (engine_only) {
+        eff_style.temperature = 0.0;
+        eff_style.search_depth_cap = 0;
+    } else if (stronger_self) {
+        eff_style.temperature = std::min(18.0, style.temperature * 0.25) * strength_ratio;
+        if (style.search_depth_cap > 0) {
+            eff_style.search_depth_cap = std::max(style.search_depth_cap + 2, 6);
+        }
+    } else {
+        eff_style.temperature = style.temperature * strength_ratio;
+    }
+    if (limits.deterministic) {
+        eff_style.temperature = 0.0;
+    }
+
+    // 1. Opening Book Probe (skip when caller explicitly asks for MultiPV analysis)
+    if (eff_use_book && limits.multipv <= 1 && book != nullptr && game_ply <= eff_style.book_max_ply) {
+        Move bm = book->probe(board.hash(), rng_, limits.deterministic);
         if (bm != MOVE_NONE) {
             if (verbose) {
                 std::cout << "info string book hit: " << move_to_uci(bm) << "\n";
@@ -306,14 +336,13 @@ Move SearchEngine::find_best_move(Board& board,
     }
 
     int target_depth = limits.max_depth;
-    if (!limits.explicit_depth && !limits.infinite && style.search_depth_cap > 0) {
-        target_depth = std::min(target_depth, style.search_depth_cap);
+    if (!limits.explicit_depth && !limits.infinite && eff_style.search_depth_cap > 0) {
+        target_depth = std::min(target_depth, eff_style.search_depth_cap);
     }
 
     Color root_side = board.side_to_move();
-    int k_pvs = (style.temperature > 0.5)
-                    ? std::min<int>(static_cast<int>(legal_moves.size()), style.multipv_candidates)
-                    : 1;
+    int desired_pvs = std::max(limits.multipv, (eff_style.temperature > 0.5) ? eff_style.multipv_candidates : 1);
+    int k_pvs = std::min<int>(static_cast<int>(legal_moves.size()), desired_pvs);
 
     std::vector<RootCandidate> completed_candidates;
     Move best_move_overall = legal_moves[0];
@@ -348,7 +377,7 @@ Move SearchEngine::find_best_move(Board& board,
 
             for (Move m : remaining) {
                 board.make_move(m);
-                int score = -negamax(board, depth - 1, 1, -beta, -alpha, true, style, root_side);
+                int score = -negamax(board, depth - 1, 1, -beta, -alpha, true, eff_style, root_side);
                 board.unmake_move(m);
 
                 if (stopped_.load(std::memory_order_relaxed)) {
@@ -408,8 +437,8 @@ Move SearchEngine::find_best_move(Board& board,
         }
     }
 
-    // 3. Softmax Human Sampling (if temperature > 0 and not forced mate)
-    if (style.temperature > 0.5 && completed_candidates.size() > 1) {
+    // 3. Softmax Human Sampling (if temperature > 0 and not deterministic/forced mate)
+    if (!limits.deterministic && eff_style.temperature > 0.5 && completed_candidates.size() > 1) {
         int max_s = completed_candidates[0].score;
         if (std::abs(max_s) < MATE_SCORE - 1000) {
             std::vector<double> weights;
@@ -421,7 +450,7 @@ Move SearchEngine::find_best_move(Board& board,
                     weights.push_back(0.0);
                     continue;
                 }
-                double w = std::exp(static_cast<double>(c.score - max_s) / style.temperature);
+                double w = std::exp(static_cast<double>(c.score - max_s) / eff_style.temperature);
                 weights.push_back(w);
                 sum += w;
             }

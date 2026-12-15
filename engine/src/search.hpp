@@ -18,6 +18,10 @@ struct SearchLimits {
     int movestogo = 0;
     bool infinite = false;
     bool explicit_depth = false;
+    int multipv = 1;
+    bool deterministic = false;
+    int clone_strength = 100;
+    std::string play_mode = "clone"; // "clone", "stronger_self", "engine"
 };
 
 struct RootCandidate {
@@ -31,6 +35,7 @@ public:
 
     void clear();
     void stop() { stopped_.store(true, std::memory_order_relaxed); }
+    void set_seed(uint64_t seed);
 
     Move find_best_move(Board& board,
                         const SearchLimits& limits,

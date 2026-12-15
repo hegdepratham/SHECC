@@ -1,0 +1,2437 @@
+{
+  "dataset": {
+    "pgn_path": "data\\my_games.pgn",
+    "total_unique_games": 2417,
+    "seed": 42,
+    "targets": [
+      "Hegdeptm",
+      "hptm9",
+      "yourancestor9th",
+      "payptm",
+      "wemetbychance_hi"
+    ]
+  },
+  "splits": {
+    "random": {
+      "counts": {
+        "train_games": 1691,
+        "val_games": 362,
+        "test_games": 364
+      },
+      "train_book_positions": 14521,
+      "feature_weights": {
+        "book_log_prior": 2.2832,
+        "is_capture": 1.8142,
+        "mvv_lva": 3.7955,
+        "is_promo_q": 2.6757,
+        "is_castle": 1.9203,
+        "direct_check": 1.4706,
+        "to_center": 0.8213,
+        "to_ext_center": 0.5339,
+        "is_pawn_push": 0.0625,
+        "develop_minor": 1.0285,
+        "dest_attacked": -1.0263
+      },
+      "imitation_baselines": {
+        "uniform_legal": {
+          "policy": "uniform_legal",
+          "games": 364,
+          "crash_free_games": 364,
+          "overall": {
+            "positions": 10099,
+            "top1_accuracy": 0.0688,
+            "top3_accuracy": 0.1639,
+            "top5_accuracy": 0.2347,
+            "log_loss": 3.1315,
+            "brier_score": 0.9172,
+            "legal_move_rate": 1.0,
+            "calibration_bins": [
+              {
+                "bin": "0.0-0.2",
+                "count": 8934,
+                "mean_pred": 0.0366,
+                "empirical_acc": 0.0212
+              },
+              {
+                "bin": "0.2-0.4",
+                "count": 718,
+                "mean_pred": 0.2679,
+                "empirical_acc": 0.2841
+              },
+              {
+                "bin": "0.4-0.6",
+                "count": 259,
+                "mean_pred": 0.5,
+                "empirical_acc": 0.4402
+              },
+              {
+                "bin": "0.8-1.0",
+                "count": 188,
+                "mean_pred": 1.0,
+                "empirical_acc": 1.0
+              }
+            ]
+          },
+          "by_phase": {
+            "opening": {
+              "positions": 3585,
+              "top1_accuracy": 0.0184,
+              "top3_accuracy": 0.051,
+              "top5_accuracy": 0.1124,
+              "log_loss": 3.3674,
+              "brier_score": 0.9557,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 3473,
+                  "mean_pred": 0.0336,
+                  "empirical_acc": 0.0043
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 80,
+                  "mean_pred": 0.2617,
+                  "empirical_acc": 0.3875
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 22,
+                  "mean_pred": 0.5,
+                  "empirical_acc": 0.4545
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 10,
+                  "mean_pred": 1.0,
+                  "empirical_acc": 1.0
+                }
+              ]
+            },
+            "middlegame": {
+              "positions": 4825,
+              "top1_accuracy": 0.0653,
+              "top3_accuracy": 0.1648,
+              "top5_accuracy": 0.2305,
+              "log_loss": 3.2253,
+              "brier_score": 0.9235,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 4312,
+                  "mean_pred": 0.033,
+                  "empirical_acc": 0.0206
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 314,
+                  "mean_pred": 0.2768,
+                  "empirical_acc": 0.2834
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 118,
+                  "mean_pred": 0.5,
+                  "empirical_acc": 0.4746
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 81,
+                  "mean_pred": 1.0,
+                  "empirical_acc": 1.0
+                }
+              ]
+            },
+            "endgame": {
+              "positions": 1689,
+              "top1_accuracy": 0.1859,
+              "top3_accuracy": 0.4008,
+              "top5_accuracy": 0.5062,
+              "log_loss": 2.3629,
+              "brier_score": 0.8174,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 1149,
+                  "mean_pred": 0.0586,
+                  "empirical_acc": 0.074
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 324,
+                  "mean_pred": 0.2608,
+                  "empirical_acc": 0.2593
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 119,
+                  "mean_pred": 0.5,
+                  "empirical_acc": 0.4034
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 97,
+                  "mean_pred": 1.0,
+                  "empirical_acc": 1.0
+                }
+              ]
+            }
+          },
+          "by_time_control": {
+            "blitz": {
+              "positions": 3110,
+              "top1_accuracy": 0.0701,
+              "top3_accuracy": 0.1646,
+              "top5_accuracy": 0.2334,
+              "log_loss": 3.127,
+              "brier_score": 0.9152,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 2727,
+                  "mean_pred": 0.036,
+                  "empirical_acc": 0.0202
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 243,
+                  "mean_pred": 0.2722,
+                  "empirical_acc": 0.2757
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 81,
+                  "mean_pred": 0.5,
+                  "empirical_acc": 0.4568
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 59,
+                  "mean_pred": 1.0,
+                  "empirical_acc": 1.0
+                }
+              ]
+            },
+            "bullet": {
+              "positions": 295,
+              "top1_accuracy": 0.0237,
+              "top3_accuracy": 0.0644,
+              "top5_accuracy": 0.122,
+              "log_loss": 3.3708,
+              "brier_score": 0.9575,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 285,
+                  "mean_pred": 0.0339,
+                  "empirical_acc": 0.0175
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 9,
+                  "mean_pred": 0.2667,
+                  "empirical_acc": 0.1111
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 1,
+                  "mean_pred": 0.5,
+                  "empirical_acc": 1.0
+                }
+              ]
+            },
+            "daily": {
+              "positions": 306,
+              "top1_accuracy": 0.0359,
+              "top3_accuracy": 0.0719,
+              "top5_accuracy": 0.1438,
+              "log_loss": 3.3434,
+              "brier_score": 0.9504,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 290,
+                  "mean_pred": 0.0326,
+                  "empirical_acc": 0.0138
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 12,
+                  "mean_pred": 0.2681,
+                  "empirical_acc": 0.4167
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 3,
+                  "mean_pred": 0.5,
+                  "empirical_acc": 0.3333
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 1,
+                  "mean_pred": 1.0,
+                  "empirical_acc": 1.0
+                }
+              ]
+            },
+            "rapid": {
+              "positions": 6388,
+              "top1_accuracy": 0.0719,
+              "top3_accuracy": 0.1725,
+              "top5_accuracy": 0.2448,
+              "log_loss": 3.1126,
+              "brier_score": 0.9147,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 5632,
+                  "mean_pred": 0.0372,
+                  "empirical_acc": 0.0222
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 454,
+                  "mean_pred": 0.2656,
+                  "empirical_acc": 0.2885
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 174,
+                  "mean_pred": 0.5,
+                  "empirical_acc": 0.431
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 128,
+                  "mean_pred": 1.0,
+                  "empirical_acc": 1.0
+                }
+              ]
+            }
+          }
+        },
+        "opening_book_freq": {
+          "policy": "opening_book_freq",
+          "games": 364,
+          "crash_free_games": 364,
+          "overall": {
+            "positions": 10099,
+            "top1_accuracy": 0.1488,
+            "top3_accuracy": 0.2705,
+            "top5_accuracy": 0.3392,
+            "log_loss": 2.8879,
+            "brier_score": 0.8647,
+            "legal_move_rate": 1.0,
+            "calibration_bins": [
+              {
+                "bin": "0.0-0.2",
+                "count": 7727,
+                "mean_pred": 0.0376,
+                "empirical_acc": 0.0281
+              },
+              {
+                "bin": "0.2-0.4",
+                "count": 1028,
+                "mean_pred": 0.2789,
+                "empirical_acc": 0.3492
+              },
+              {
+                "bin": "0.4-0.6",
+                "count": 563,
+                "mean_pred": 0.4934,
+                "empirical_acc": 0.4991
+              },
+              {
+                "bin": "0.6-0.8",
+                "count": 319,
+                "mean_pred": 0.7271,
+                "empirical_acc": 0.6991
+              },
+              {
+                "bin": "0.8-1.0",
+                "count": 462,
+                "mean_pred": 0.9249,
+                "empirical_acc": 0.9156
+              }
+            ]
+          },
+          "by_phase": {
+            "opening": {
+              "positions": 3585,
+              "top1_accuracy": 0.2438,
+              "top3_accuracy": 0.3515,
+              "top5_accuracy": 0.407,
+              "log_loss": 2.681,
+              "brier_score": 0.8079,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 2267,
+                  "mean_pred": 0.0358,
+                  "empirical_acc": 0.019
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 389,
+                  "mean_pred": 0.2955,
+                  "empirical_acc": 0.4781
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 326,
+                  "mean_pred": 0.4886,
+                  "empirical_acc": 0.5429
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 319,
+                  "mean_pred": 0.7271,
+                  "empirical_acc": 0.6991
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 284,
+                  "mean_pred": 0.8778,
+                  "empirical_acc": 0.8627
+                }
+              ]
+            },
+            "middlegame": {
+              "positions": 4825,
+              "top1_accuracy": 0.0653,
+              "top3_accuracy": 0.1648,
+              "top5_accuracy": 0.2305,
+              "log_loss": 3.2254,
+              "brier_score": 0.9235,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 4311,
+                  "mean_pred": 0.033,
+                  "empirical_acc": 0.0206
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 315,
+                  "mean_pred": 0.2769,
+                  "empirical_acc": 0.2825
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 118,
+                  "mean_pred": 0.5,
+                  "empirical_acc": 0.4746
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 81,
+                  "mean_pred": 1.0,
+                  "empirical_acc": 1.0
+                }
+              ]
+            },
+            "endgame": {
+              "positions": 1689,
+              "top1_accuracy": 0.1859,
+              "top3_accuracy": 0.4008,
+              "top5_accuracy": 0.5062,
+              "log_loss": 2.3629,
+              "brier_score": 0.8174,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 1149,
+                  "mean_pred": 0.0586,
+                  "empirical_acc": 0.074
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 324,
+                  "mean_pred": 0.2608,
+                  "empirical_acc": 0.2593
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 119,
+                  "mean_pred": 0.5,
+                  "empirical_acc": 0.4034
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 97,
+                  "mean_pred": 1.0,
+                  "empirical_acc": 1.0
+                }
+              ]
+            }
+          },
+          "by_time_control": {
+            "blitz": {
+              "positions": 3110,
+              "top1_accuracy": 0.1736,
+              "top3_accuracy": 0.2801,
+              "top5_accuracy": 0.3469,
+              "log_loss": 2.8286,
+              "brier_score": 0.8389,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 2321,
+                  "mean_pred": 0.0361,
+                  "empirical_acc": 0.0254
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 349,
+                  "mean_pred": 0.2821,
+                  "empirical_acc": 0.3582
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 178,
+                  "mean_pred": 0.5015,
+                  "empirical_acc": 0.573
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 104,
+                  "mean_pred": 0.7222,
+                  "empirical_acc": 0.9519
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 158,
+                  "mean_pred": 0.9236,
+                  "empirical_acc": 0.981
+                }
+              ]
+            },
+            "bullet": {
+              "positions": 295,
+              "top1_accuracy": 0.0847,
+              "top3_accuracy": 0.1695,
+              "top5_accuracy": 0.2305,
+              "log_loss": 3.1935,
+              "brier_score": 0.9328,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 252,
+                  "mean_pred": 0.0362,
+                  "empirical_acc": 0.0317
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 17,
+                  "mean_pred": 0.3035,
+                  "empirical_acc": 0.2941
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 6,
+                  "mean_pred": 0.4689,
+                  "empirical_acc": 0.3333
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 10,
+                  "mean_pred": 0.7267,
+                  "empirical_acc": 0.2
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 10,
+                  "mean_pred": 0.8748,
+                  "empirical_acc": 0.8
+                }
+              ]
+            },
+            "daily": {
+              "positions": 306,
+              "top1_accuracy": 0.1536,
+              "top3_accuracy": 0.2353,
+              "top5_accuracy": 0.3072,
+              "log_loss": 2.9716,
+              "brier_score": 0.8657,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 229,
+                  "mean_pred": 0.0318,
+                  "empirical_acc": 0.0175
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 26,
+                  "mean_pred": 0.2867,
+                  "empirical_acc": 0.3462
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 19,
+                  "mean_pred": 0.4887,
+                  "empirical_acc": 0.4211
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 18,
+                  "mean_pred": 0.7372,
+                  "empirical_acc": 0.7222
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 14,
+                  "mean_pred": 0.8622,
+                  "empirical_acc": 0.9286
+                }
+              ]
+            },
+            "rapid": {
+              "positions": 6388,
+              "top1_accuracy": 0.1395,
+              "top3_accuracy": 0.2722,
+              "top5_accuracy": 0.342,
+              "log_loss": 2.8986,
+              "brier_score": 0.8741,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 4925,
+                  "mean_pred": 0.0387,
+                  "empirical_acc": 0.0296
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 636,
+                  "mean_pred": 0.2761,
+                  "empirical_acc": 0.3459
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 360,
+                  "mean_pred": 0.4901,
+                  "empirical_acc": 0.4694
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 187,
+                  "mean_pred": 0.729,
+                  "empirical_acc": 0.5829
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 280,
+                  "mean_pred": 0.9305,
+                  "empirical_acc": 0.8821
+                }
+              ]
+            }
+          }
+        },
+        "feature_policy": {
+          "policy": "feature_policy",
+          "games": 364,
+          "crash_free_games": 364,
+          "overall": {
+            "positions": 10099,
+            "top1_accuracy": 0.3078,
+            "top3_accuracy": 0.539,
+            "top5_accuracy": 0.6301,
+            "log_loss": 2.578,
+            "brier_score": 0.8246,
+            "legal_move_rate": 1.0,
+            "calibration_bins": [
+              {
+                "bin": "0.0-0.2",
+                "count": 4001,
+                "mean_pred": 0.1354,
+                "empirical_acc": 0.145
+              },
+              {
+                "bin": "0.2-0.4",
+                "count": 2908,
+                "mean_pred": 0.2805,
+                "empirical_acc": 0.2541
+              },
+              {
+                "bin": "0.4-0.6",
+                "count": 1163,
+                "mean_pred": 0.488,
+                "empirical_acc": 0.4067
+              },
+              {
+                "bin": "0.6-0.8",
+                "count": 572,
+                "mean_pred": 0.6977,
+                "empirical_acc": 0.4895
+              },
+              {
+                "bin": "0.8-1.0",
+                "count": 1455,
+                "mean_pred": 0.9572,
+                "empirical_acc": 0.712
+              }
+            ]
+          },
+          "by_phase": {
+            "opening": {
+              "positions": 3585,
+              "top1_accuracy": 0.3643,
+              "top3_accuracy": 0.5969,
+              "top5_accuracy": 0.6812,
+              "log_loss": 2.5479,
+              "brier_score": 0.7972,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 1436,
+                  "mean_pred": 0.1334,
+                  "empirical_acc": 0.1518
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 535,
+                  "mean_pred": 0.2723,
+                  "empirical_acc": 0.2467
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 294,
+                  "mean_pred": 0.4891,
+                  "empirical_acc": 0.4048
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 271,
+                  "mean_pred": 0.711,
+                  "empirical_acc": 0.4244
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 1049,
+                  "mean_pred": 0.9616,
+                  "empirical_acc": 0.6883
+                }
+              ]
+            },
+            "middlegame": {
+              "positions": 4825,
+              "top1_accuracy": 0.2541,
+              "top3_accuracy": 0.4727,
+              "top5_accuracy": 0.56,
+              "log_loss": 2.7803,
+              "brier_score": 0.8665,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 2031,
+                  "mean_pred": 0.138,
+                  "empirical_acc": 0.1305
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 1727,
+                  "mean_pred": 0.2812,
+                  "empirical_acc": 0.2507
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 612,
+                  "mean_pred": 0.4844,
+                  "empirical_acc": 0.3987
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 202,
+                  "mean_pred": 0.6893,
+                  "empirical_acc": 0.5297
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 253,
+                  "mean_pred": 0.9342,
+                  "empirical_acc": 0.6996
+                }
+              ]
+            },
+            "endgame": {
+              "positions": 1689,
+              "top1_accuracy": 0.341,
+              "top3_accuracy": 0.6051,
+              "top5_accuracy": 0.7217,
+              "log_loss": 2.0639,
+              "brier_score": 0.7629,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 534,
+                  "mean_pred": 0.1314,
+                  "empirical_acc": 0.1816
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 646,
+                  "mean_pred": 0.2851,
+                  "empirical_acc": 0.2693
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 257,
+                  "mean_pred": 0.4956,
+                  "empirical_acc": 0.428
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 99,
+                  "mean_pred": 0.6783,
+                  "empirical_acc": 0.5859
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 153,
+                  "mean_pred": 0.9652,
+                  "empirical_acc": 0.8954
+                }
+              ]
+            }
+          },
+          "by_time_control": {
+            "blitz": {
+              "positions": 3110,
+              "top1_accuracy": 0.3203,
+              "top3_accuracy": 0.5421,
+              "top5_accuracy": 0.6299,
+              "log_loss": 2.5079,
+              "brier_score": 0.7901,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 1298,
+                  "mean_pred": 0.1381,
+                  "empirical_acc": 0.1279
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 865,
+                  "mean_pred": 0.2807,
+                  "empirical_acc": 0.2532
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 333,
+                  "mean_pred": 0.4868,
+                  "empirical_acc": 0.4384
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 155,
+                  "mean_pred": 0.6979,
+                  "empirical_acc": 0.5677
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 459,
+                  "mean_pred": 0.9629,
+                  "empirical_acc": 0.8214
+                }
+              ]
+            },
+            "bullet": {
+              "positions": 295,
+              "top1_accuracy": 0.2644,
+              "top3_accuracy": 0.5119,
+              "top5_accuracy": 0.5932,
+              "log_loss": 2.9145,
+              "brier_score": 0.9209,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 114,
+                  "mean_pred": 0.136,
+                  "empirical_acc": 0.1491
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 69,
+                  "mean_pred": 0.2736,
+                  "empirical_acc": 0.2174
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 38,
+                  "mean_pred": 0.4996,
+                  "empirical_acc": 0.4474
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 26,
+                  "mean_pred": 0.7146,
+                  "empirical_acc": 0.4231
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 48,
+                  "mean_pred": 0.9354,
+                  "empirical_acc": 0.375
+                }
+              ]
+            },
+            "daily": {
+              "positions": 306,
+              "top1_accuracy": 0.3007,
+              "top3_accuracy": 0.5033,
+              "top5_accuracy": 0.6307,
+              "log_loss": 2.7727,
+              "brier_score": 0.8457,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 118,
+                  "mean_pred": 0.1389,
+                  "empirical_acc": 0.161
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 74,
+                  "mean_pred": 0.28,
+                  "empirical_acc": 0.2027
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 47,
+                  "mean_pred": 0.471,
+                  "empirical_acc": 0.3404
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 22,
+                  "mean_pred": 0.7086,
+                  "empirical_acc": 0.2727
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 45,
+                  "mean_pred": 0.9667,
+                  "empirical_acc": 0.8
+                }
+              ]
+            },
+            "rapid": {
+              "positions": 6388,
+              "top1_accuracy": 0.304,
+              "top3_accuracy": 0.5404,
+              "top5_accuracy": 0.6318,
+              "log_loss": 2.5873,
+              "brier_score": 0.8359,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 2471,
+                  "mean_pred": 0.1338,
+                  "empirical_acc": 0.153
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 1900,
+                  "mean_pred": 0.2806,
+                  "empirical_acc": 0.2579
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 745,
+                  "mean_pred": 0.489,
+                  "empirical_acc": 0.3946
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 369,
+                  "mean_pred": 0.6957,
+                  "empirical_acc": 0.4743
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 903,
+                  "mean_pred": 0.955,
+                  "empirical_acc": 0.67
+                }
+              ]
+            }
+          }
+        }
+      },
+      "strength_comparison": {
+        "positions_sampled": 80,
+        "engine_depth": 4,
+        "engine_best_imitation": {
+          "positions": 80,
+          "top1_accuracy": 0.3375,
+          "top3_accuracy": 0.3875,
+          "top5_accuracy": 0.4125,
+          "log_loss": 9.1528,
+          "brier_score": 1.325,
+          "legal_move_rate": 1.0,
+          "calibration_bins": [
+            {
+              "bin": "0.8-1.0",
+              "count": 80,
+              "mean_pred": 1.0,
+              "empirical_acc": 0.3375
+            }
+          ]
+        },
+        "strength_cpl": {
+          "player_actual_mean_cpl": 101.8,
+          "feature_policy_mean_cpl": 240.7,
+          "engine_baseline_mean_cpl": 0.0
+        }
+      },
+      "phase3_modes": {
+        "positions_sampled": 80,
+        "player_mean_cpl": 102.9,
+        "modes": {
+          "clone_100": {
+            "imitation": {
+              "positions": 80,
+              "top1_accuracy": 0.375,
+              "top3_accuracy": 0.7125,
+              "top5_accuracy": 0.7625,
+              "log_loss": 3.1015,
+              "brier_score": 0.891,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 9,
+                  "mean_pred": 0.1476,
+                  "empirical_acc": 0.0
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 22,
+                  "mean_pred": 0.2742,
+                  "empirical_acc": 0.2727
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 11,
+                  "mean_pred": 0.4663,
+                  "empirical_acc": 0.4545
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 10,
+                  "mean_pred": 0.6725,
+                  "empirical_acc": 0.6
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 28,
+                  "mean_pred": 0.9633,
+                  "empirical_acc": 0.4643
+                }
+              ]
+            },
+            "mean_cpl": 74.4
+          },
+          "clone_50": {
+            "imitation": {
+              "positions": 80,
+              "top1_accuracy": 0.375,
+              "top3_accuracy": 0.675,
+              "top5_accuracy": 0.725,
+              "log_loss": 2.6673,
+              "brier_score": 0.8596,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 19,
+                  "mean_pred": 0.1669,
+                  "empirical_acc": 0.0526
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 22,
+                  "mean_pred": 0.2742,
+                  "empirical_acc": 0.3636
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 7,
+                  "mean_pred": 0.5207,
+                  "empirical_acc": 0.7143
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 9,
+                  "mean_pred": 0.6918,
+                  "empirical_acc": 0.5556
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 23,
+                  "mean_pred": 0.9448,
+                  "empirical_acc": 0.4783
+                }
+              ]
+            },
+            "mean_cpl": 8.0
+          },
+          "stronger_self": {
+            "imitation": {
+              "positions": 80,
+              "top1_accuracy": 0.4,
+              "top3_accuracy": 0.6625,
+              "top5_accuracy": 0.7125,
+              "log_loss": 6.743,
+              "brier_score": 0.9871,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 1,
+                  "mean_pred": 0.1967,
+                  "empirical_acc": 0.0
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 15,
+                  "mean_pred": 0.2984,
+                  "empirical_acc": 0.2
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 8,
+                  "mean_pred": 0.484,
+                  "empirical_acc": 0.25
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 10,
+                  "mean_pred": 0.71,
+                  "empirical_acc": 0.6
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 46,
+                  "mean_pred": 0.9651,
+                  "empirical_acc": 0.4565
+                }
+              ]
+            },
+            "mean_cpl": 0.7
+          },
+          "engine": {
+            "imitation": {
+              "positions": 80,
+              "top1_accuracy": 0.325,
+              "top3_accuracy": 0.575,
+              "top5_accuracy": 0.675,
+              "log_loss": 10.0249,
+              "brier_score": 1.0326,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 1,
+                  "mean_pred": 0.198,
+                  "empirical_acc": 0.0
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 16,
+                  "mean_pred": 0.3167,
+                  "empirical_acc": 0.125
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 14,
+                  "mean_pred": 0.5076,
+                  "empirical_acc": 0.2143
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 5,
+                  "mean_pred": 0.6947,
+                  "empirical_acc": 0.6
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 44,
+                  "mean_pred": 0.9653,
+                  "empirical_acc": 0.4091
+                }
+              ]
+            },
+            "mean_cpl": 0.0
+          }
+        }
+      }
+    },
+    "chrono": {
+      "counts": {
+        "train_games": 1691,
+        "val_games": 362,
+        "test_games": 364
+      },
+      "train_book_positions": 14531,
+      "feature_weights": {
+        "book_log_prior": 2.5801,
+        "is_capture": 1.4338,
+        "mvv_lva": 3.4253,
+        "is_promo_q": 2.599,
+        "is_castle": 2.0529,
+        "direct_check": 1.6086,
+        "to_center": 0.7911,
+        "to_ext_center": 0.7101,
+        "is_pawn_push": -0.0066,
+        "develop_minor": 0.6109,
+        "dest_attacked": -1.0069
+      },
+      "imitation_baselines": {
+        "uniform_legal": {
+          "policy": "uniform_legal",
+          "games": 364,
+          "crash_free_games": 364,
+          "overall": {
+            "positions": 11256,
+            "top1_accuracy": 0.0683,
+            "top3_accuracy": 0.1517,
+            "top5_accuracy": 0.2231,
+            "log_loss": 3.2068,
+            "brier_score": 0.9243,
+            "legal_move_rate": 1.0,
+            "calibration_bins": [
+              {
+                "bin": "0.0-0.2",
+                "count": 10147,
+                "mean_pred": 0.0352,
+                "empirical_acc": 0.0229
+              },
+              {
+                "bin": "0.2-0.4",
+                "count": 659,
+                "mean_pred": 0.2649,
+                "empirical_acc": 0.3263
+              },
+              {
+                "bin": "0.4-0.6",
+                "count": 259,
+                "mean_pred": 0.5,
+                "empirical_acc": 0.5058
+              },
+              {
+                "bin": "0.8-1.0",
+                "count": 191,
+                "mean_pred": 1.0,
+                "empirical_acc": 1.0
+              }
+            ]
+          },
+          "by_phase": {
+            "opening": {
+              "positions": 3547,
+              "top1_accuracy": 0.0158,
+              "top3_accuracy": 0.0471,
+              "top5_accuracy": 0.1119,
+              "log_loss": 3.4438,
+              "brier_score": 0.9617,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 3469,
+                  "mean_pred": 0.032,
+                  "empirical_acc": 0.0055
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 64,
+                  "mean_pred": 0.2443,
+                  "empirical_acc": 0.4688
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 9,
+                  "mean_pred": 0.5,
+                  "empirical_acc": 0.2222
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 5,
+                  "mean_pred": 1.0,
+                  "empirical_acc": 1.0
+                }
+              ]
+            },
+            "middlegame": {
+              "positions": 5347,
+              "top1_accuracy": 0.0529,
+              "top3_accuracy": 0.1354,
+              "top5_accuracy": 0.1926,
+              "log_loss": 3.3541,
+              "brier_score": 0.9367,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 4913,
+                  "mean_pred": 0.0302,
+                  "empirical_acc": 0.0159
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 269,
+                  "mean_pred": 0.2702,
+                  "empirical_acc": 0.3086
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 95,
+                  "mean_pred": 0.5,
+                  "empirical_acc": 0.5474
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 70,
+                  "mean_pred": 1.0,
+                  "empirical_acc": 1.0
+                }
+              ]
+            },
+            "endgame": {
+              "positions": 2362,
+              "top1_accuracy": 0.182,
+              "top3_accuracy": 0.3459,
+              "top5_accuracy": 0.4589,
+              "log_loss": 2.5175,
+              "brier_score": 0.84,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 1765,
+                  "mean_pred": 0.0556,
+                  "empirical_acc": 0.0765
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 326,
+                  "mean_pred": 0.2646,
+                  "empirical_acc": 0.3129
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 155,
+                  "mean_pred": 0.5,
+                  "empirical_acc": 0.4968
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 116,
+                  "mean_pred": 1.0,
+                  "empirical_acc": 1.0
+                }
+              ]
+            }
+          },
+          "by_time_control": {
+            "blitz": {
+              "positions": 4314,
+              "top1_accuracy": 0.0654,
+              "top3_accuracy": 0.1433,
+              "top5_accuracy": 0.2121,
+              "log_loss": 3.2294,
+              "brier_score": 0.9259,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 3895,
+                  "mean_pred": 0.0342,
+                  "empirical_acc": 0.019
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 250,
+                  "mean_pred": 0.2673,
+                  "empirical_acc": 0.348
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 99,
+                  "mean_pred": 0.5,
+                  "empirical_acc": 0.5152
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 70,
+                  "mean_pred": 1.0,
+                  "empirical_acc": 1.0
+                }
+              ]
+            },
+            "bullet": {
+              "positions": 61,
+              "top1_accuracy": 0.0164,
+              "top3_accuracy": 0.0656,
+              "top5_accuracy": 0.1148,
+              "log_loss": 3.5471,
+              "brier_score": 0.9672,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 60,
+                  "mean_pred": 0.03,
+                  "empirical_acc": 0.0
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 1,
+                  "mean_pred": 0.2,
+                  "empirical_acc": 1.0
+                }
+              ]
+            },
+            "daily": {
+              "positions": 78,
+              "top1_accuracy": 0.0256,
+              "top3_accuracy": 0.0256,
+              "top5_accuracy": 0.0513,
+              "log_loss": 3.5324,
+              "brier_score": 0.9634,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 76,
+                  "mean_pred": 0.0284,
+                  "empirical_acc": 0.0
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 1,
+                  "mean_pred": 0.2,
+                  "empirical_acc": 1.0
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 1,
+                  "mean_pred": 0.5,
+                  "empirical_acc": 1.0
+                }
+              ]
+            },
+            "other": {
+              "positions": 126,
+              "top1_accuracy": 0.0794,
+              "top3_accuracy": 0.1587,
+              "top5_accuracy": 0.254,
+              "log_loss": 3.2204,
+              "brier_score": 0.9474,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 122,
+                  "mean_pred": 0.0404,
+                  "empirical_acc": 0.0656
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 1,
+                  "mean_pred": 0.2,
+                  "empirical_acc": 1.0
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 3,
+                  "mean_pred": 0.5,
+                  "empirical_acc": 0.3333
+                }
+              ]
+            },
+            "rapid": {
+              "positions": 6677,
+              "top1_accuracy": 0.071,
+              "top3_accuracy": 0.1594,
+              "top5_accuracy": 0.2326,
+              "log_loss": 3.185,
+              "brier_score": 0.922,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 5994,
+                  "mean_pred": 0.0359,
+                  "empirical_acc": 0.025
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 406,
+                  "mean_pred": 0.2639,
+                  "empirical_acc": 0.3079
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 156,
+                  "mean_pred": 0.5,
+                  "empirical_acc": 0.5
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 121,
+                  "mean_pred": 1.0,
+                  "empirical_acc": 1.0
+                }
+              ]
+            }
+          }
+        },
+        "opening_book_freq": {
+          "policy": "opening_book_freq",
+          "games": 364,
+          "crash_free_games": 364,
+          "overall": {
+            "positions": 11256,
+            "top1_accuracy": 0.1223,
+            "top3_accuracy": 0.2162,
+            "top5_accuracy": 0.287,
+            "log_loss": 3.0706,
+            "brier_score": 0.8915,
+            "legal_move_rate": 1.0,
+            "calibration_bins": [
+              {
+                "bin": "0.0-0.2",
+                "count": 9174,
+                "mean_pred": 0.0357,
+                "empirical_acc": 0.0279
+              },
+              {
+                "bin": "0.2-0.4",
+                "count": 856,
+                "mean_pred": 0.2721,
+                "empirical_acc": 0.3166
+              },
+              {
+                "bin": "0.4-0.6",
+                "count": 375,
+                "mean_pred": 0.498,
+                "empirical_acc": 0.472
+              },
+              {
+                "bin": "0.6-0.8",
+                "count": 439,
+                "mean_pred": 0.6618,
+                "empirical_acc": 0.6583
+              },
+              {
+                "bin": "0.8-1.0",
+                "count": 412,
+                "mean_pred": 0.9181,
+                "empirical_acc": 0.932
+              }
+            ]
+          },
+          "by_phase": {
+            "opening": {
+              "positions": 3547,
+              "top1_accuracy": 0.1872,
+              "top3_accuracy": 0.2515,
+              "top5_accuracy": 0.3146,
+              "log_loss": 3.0115,
+              "brier_score": 0.8576,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 2496,
+                  "mean_pred": 0.0325,
+                  "empirical_acc": 0.0172
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 261,
+                  "mean_pred": 0.2836,
+                  "empirical_acc": 0.3295
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 125,
+                  "mean_pred": 0.494,
+                  "empirical_acc": 0.384
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 439,
+                  "mean_pred": 0.6618,
+                  "empirical_acc": 0.6583
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 226,
+                  "mean_pred": 0.8507,
+                  "empirical_acc": 0.8761
+                }
+              ]
+            },
+            "middlegame": {
+              "positions": 5347,
+              "top1_accuracy": 0.0529,
+              "top3_accuracy": 0.1354,
+              "top5_accuracy": 0.1926,
+              "log_loss": 3.3541,
+              "brier_score": 0.9367,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 4913,
+                  "mean_pred": 0.0302,
+                  "empirical_acc": 0.0159
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 269,
+                  "mean_pred": 0.2702,
+                  "empirical_acc": 0.3086
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 95,
+                  "mean_pred": 0.5,
+                  "empirical_acc": 0.5474
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 70,
+                  "mean_pred": 1.0,
+                  "empirical_acc": 1.0
+                }
+              ]
+            },
+            "endgame": {
+              "positions": 2362,
+              "top1_accuracy": 0.182,
+              "top3_accuracy": 0.3459,
+              "top5_accuracy": 0.4589,
+              "log_loss": 2.5175,
+              "brier_score": 0.84,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 1765,
+                  "mean_pred": 0.0556,
+                  "empirical_acc": 0.0765
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 326,
+                  "mean_pred": 0.2646,
+                  "empirical_acc": 0.3129
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 155,
+                  "mean_pred": 0.5,
+                  "empirical_acc": 0.4968
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 116,
+                  "mean_pred": 1.0,
+                  "empirical_acc": 1.0
+                }
+              ]
+            }
+          },
+          "by_time_control": {
+            "blitz": {
+              "positions": 4314,
+              "top1_accuracy": 0.1259,
+              "top3_accuracy": 0.21,
+              "top5_accuracy": 0.2793,
+              "log_loss": 3.0786,
+              "brier_score": 0.8859,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 3488,
+                  "mean_pred": 0.0341,
+                  "empirical_acc": 0.0221
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 327,
+                  "mean_pred": 0.2755,
+                  "empirical_acc": 0.3119
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 145,
+                  "mean_pred": 0.4992,
+                  "empirical_acc": 0.4621
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 189,
+                  "mean_pred": 0.6695,
+                  "empirical_acc": 0.7249
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 165,
+                  "mean_pred": 0.9159,
+                  "empirical_acc": 0.9697
+                }
+              ]
+            },
+            "bullet": {
+              "positions": 61,
+              "top1_accuracy": 0.0984,
+              "top3_accuracy": 0.1475,
+              "top5_accuracy": 0.1967,
+              "log_loss": 3.3952,
+              "brier_score": 0.9385,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 53,
+                  "mean_pred": 0.0324,
+                  "empirical_acc": 0.0189
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 3,
+                  "mean_pred": 0.2186,
+                  "empirical_acc": 0.6667
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 5,
+                  "mean_pred": 0.6917,
+                  "empirical_acc": 0.6
+                }
+              ]
+            },
+            "daily": {
+              "positions": 78,
+              "top1_accuracy": 0.1026,
+              "top3_accuracy": 0.1282,
+              "top5_accuracy": 0.1538,
+              "log_loss": 3.3599,
+              "brier_score": 0.921,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 66,
+                  "mean_pred": 0.0301,
+                  "empirical_acc": 0.0152
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 4,
+                  "mean_pred": 0.2504,
+                  "empirical_acc": 0.25
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 2,
+                  "mean_pred": 0.5034,
+                  "empirical_acc": 1.0
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 4,
+                  "mean_pred": 0.6974,
+                  "empirical_acc": 0.75
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 2,
+                  "mean_pred": 0.8106,
+                  "empirical_acc": 0.5
+                }
+              ]
+            },
+            "other": {
+              "positions": 126,
+              "top1_accuracy": 0.1111,
+              "top3_accuracy": 0.1984,
+              "top5_accuracy": 0.2857,
+              "log_loss": 3.1514,
+              "brier_score": 0.9369,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 117,
+                  "mean_pred": 0.0427,
+                  "empirical_acc": 0.0769
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 1,
+                  "mean_pred": 0.2,
+                  "empirical_acc": 1.0
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 4,
+                  "mean_pred": 0.4821,
+                  "empirical_acc": 0.5
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 4,
+                  "mean_pred": 0.6652,
+                  "empirical_acc": 0.5
+                }
+              ]
+            },
+            "rapid": {
+              "positions": 6677,
+              "top1_accuracy": 0.1207,
+              "top3_accuracy": 0.2221,
+              "top5_accuracy": 0.2943,
+              "log_loss": 3.0575,
+              "brier_score": 0.8935,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 5450,
+                  "mean_pred": 0.0367,
+                  "empirical_acc": 0.0308
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 521,
+                  "mean_pred": 0.2706,
+                  "empirical_acc": 0.3167
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 224,
+                  "mean_pred": 0.4975,
+                  "empirical_acc": 0.4732
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 237,
+                  "mean_pred": 0.6543,
+                  "empirical_acc": 0.6076
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 245,
+                  "mean_pred": 0.9205,
+                  "empirical_acc": 0.9102
+                }
+              ]
+            }
+          }
+        },
+        "feature_policy": {
+          "policy": "feature_policy",
+          "games": 364,
+          "crash_free_games": 364,
+          "overall": {
+            "positions": 11256,
+            "top1_accuracy": 0.2833,
+            "top3_accuracy": 0.4998,
+            "top5_accuracy": 0.604,
+            "log_loss": 2.7911,
+            "brier_score": 0.8477,
+            "legal_move_rate": 1.0,
+            "calibration_bins": [
+              {
+                "bin": "0.0-0.2",
+                "count": 5840,
+                "mean_pred": 0.1305,
+                "empirical_acc": 0.1582
+              },
+              {
+                "bin": "0.2-0.4",
+                "count": 2731,
+                "mean_pred": 0.282,
+                "empirical_acc": 0.2728
+              },
+              {
+                "bin": "0.4-0.6",
+                "count": 1067,
+                "mean_pred": 0.4827,
+                "empirical_acc": 0.3993
+              },
+              {
+                "bin": "0.6-0.8",
+                "count": 320,
+                "mean_pred": 0.6944,
+                "empirical_acc": 0.5312
+              },
+              {
+                "bin": "0.8-1.0",
+                "count": 1298,
+                "mean_pred": 0.9485,
+                "empirical_acc": 0.7119
+              }
+            ]
+          },
+          "by_phase": {
+            "opening": {
+              "positions": 3547,
+              "top1_accuracy": 0.2997,
+              "top3_accuracy": 0.5086,
+              "top5_accuracy": 0.6273,
+              "log_loss": 3.1289,
+              "brier_score": 0.8568,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 1956,
+                  "mean_pred": 0.1253,
+                  "empirical_acc": 0.1411
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 374,
+                  "mean_pred": 0.2819,
+                  "empirical_acc": 0.2781
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 210,
+                  "mean_pred": 0.4748,
+                  "empirical_acc": 0.2667
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 68,
+                  "mean_pred": 0.7108,
+                  "empirical_acc": 0.2206
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 939,
+                  "mean_pred": 0.9483,
+                  "empirical_acc": 0.6518
+                }
+              ]
+            },
+            "middlegame": {
+              "positions": 5347,
+              "top1_accuracy": 0.2577,
+              "top3_accuracy": 0.4694,
+              "top5_accuracy": 0.5626,
+              "log_loss": 2.8139,
+              "brier_score": 0.8662,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 2951,
+                  "mean_pred": 0.1321,
+                  "empirical_acc": 0.1718
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 1542,
+                  "mean_pred": 0.2808,
+                  "empirical_acc": 0.2594
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 524,
+                  "mean_pred": 0.4844,
+                  "empirical_acc": 0.4294
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 156,
+                  "mean_pred": 0.692,
+                  "empirical_acc": 0.6346
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 174,
+                  "mean_pred": 0.9343,
+                  "empirical_acc": 0.8448
+                }
+              ]
+            },
+            "endgame": {
+              "positions": 2362,
+              "top1_accuracy": 0.3167,
+              "top3_accuracy": 0.5555,
+              "top5_accuracy": 0.663,
+              "log_loss": 2.2321,
+              "brier_score": 0.7919,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 933,
+                  "mean_pred": 0.1362,
+                  "empirical_acc": 0.1511
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 815,
+                  "mean_pred": 0.2843,
+                  "empirical_acc": 0.2957
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 333,
+                  "mean_pred": 0.4849,
+                  "empirical_acc": 0.4354
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 96,
+                  "mean_pred": 0.6867,
+                  "empirical_acc": 0.5833
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 185,
+                  "mean_pred": 0.9628,
+                  "empirical_acc": 0.8919
+                }
+              ]
+            }
+          },
+          "by_time_control": {
+            "blitz": {
+              "positions": 4314,
+              "top1_accuracy": 0.2768,
+              "top3_accuracy": 0.4852,
+              "top5_accuracy": 0.5964,
+              "log_loss": 2.842,
+              "brier_score": 0.8492,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 2248,
+                  "mean_pred": 0.1312,
+                  "empirical_acc": 0.1464
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 1022,
+                  "mean_pred": 0.2867,
+                  "empirical_acc": 0.2534
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 406,
+                  "mean_pred": 0.4811,
+                  "empirical_acc": 0.4015
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 117,
+                  "mean_pred": 0.6958,
+                  "empirical_acc": 0.5299
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 521,
+                  "mean_pred": 0.953,
+                  "empirical_acc": 0.7313
+                }
+              ]
+            },
+            "bullet": {
+              "positions": 61,
+              "top1_accuracy": 0.2295,
+              "top3_accuracy": 0.3934,
+              "top5_accuracy": 0.5082,
+              "log_loss": 3.2433,
+              "brier_score": 0.8988,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 42,
+                  "mean_pred": 0.1195,
+                  "empirical_acc": 0.0952
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 2,
+                  "mean_pred": 0.2526,
+                  "empirical_acc": 0.5
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 9,
+                  "mean_pred": 0.4644,
+                  "empirical_acc": 0.4444
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 8,
+                  "mean_pred": 0.9511,
+                  "empirical_acc": 0.625
+                }
+              ]
+            },
+            "daily": {
+              "positions": 78,
+              "top1_accuracy": 0.2564,
+              "top3_accuracy": 0.5128,
+              "top5_accuracy": 0.641,
+              "log_loss": 3.1021,
+              "brier_score": 0.8775,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 30,
+                  "mean_pred": 0.1188,
+                  "empirical_acc": 0.1667
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 32,
+                  "mean_pred": 0.2766,
+                  "empirical_acc": 0.1875
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 2,
+                  "mean_pred": 0.4954,
+                  "empirical_acc": 0.5
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 3,
+                  "mean_pred": 0.6704,
+                  "empirical_acc": 0.3333
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 11,
+                  "mean_pred": 0.9658,
+                  "empirical_acc": 0.6364
+                }
+              ]
+            },
+            "other": {
+              "positions": 126,
+              "top1_accuracy": 0.2222,
+              "top3_accuracy": 0.4048,
+              "top5_accuracy": 0.4841,
+              "log_loss": 2.9718,
+              "brier_score": 0.917,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 61,
+                  "mean_pred": 0.1376,
+                  "empirical_acc": 0.1148
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 35,
+                  "mean_pred": 0.2742,
+                  "empirical_acc": 0.3429
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 17,
+                  "mean_pred": 0.439,
+                  "empirical_acc": 0.0588
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 4,
+                  "mean_pred": 0.6664,
+                  "empirical_acc": 0.5
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 9,
+                  "mean_pred": 0.9183,
+                  "empirical_acc": 0.6667
+                }
+              ]
+            },
+            "rapid": {
+              "positions": 6677,
+              "top1_accuracy": 0.2895,
+              "top3_accuracy": 0.5119,
+              "top5_accuracy": 0.6117,
+              "log_loss": 2.747,
+              "brier_score": 0.8445,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 3459,
+                  "mean_pred": 0.1302,
+                  "empirical_acc": 0.1674
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 1640,
+                  "mean_pred": 0.2794,
+                  "empirical_acc": 0.2848
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 633,
+                  "mean_pred": 0.485,
+                  "empirical_acc": 0.406
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 196,
+                  "mean_pred": 0.6945,
+                  "empirical_acc": 0.5357
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 749,
+                  "mean_pred": 0.9454,
+                  "empirical_acc": 0.7009
+                }
+              ]
+            }
+          }
+        }
+      },
+      "strength_comparison": {
+        "positions_sampled": 80,
+        "engine_depth": 4,
+        "engine_best_imitation": {
+          "positions": 80,
+          "top1_accuracy": 0.3,
+          "top3_accuracy": 0.375,
+          "top5_accuracy": 0.45,
+          "log_loss": 9.6709,
+          "brier_score": 1.4,
+          "legal_move_rate": 1.0,
+          "calibration_bins": [
+            {
+              "bin": "0.8-1.0",
+              "count": 80,
+              "mean_pred": 1.0,
+              "empirical_acc": 0.3
+            }
+          ]
+        },
+        "strength_cpl": {
+          "player_actual_mean_cpl": 86.6,
+          "feature_policy_mean_cpl": 216.4,
+          "engine_baseline_mean_cpl": 0.0
+        }
+      },
+      "phase3_modes": {
+        "positions_sampled": 80,
+        "player_mean_cpl": 86.6,
+        "modes": {
+          "clone_100": {
+            "imitation": {
+              "positions": 80,
+              "top1_accuracy": 0.3625,
+              "top3_accuracy": 0.6125,
+              "top5_accuracy": 0.725,
+              "log_loss": 2.9171,
+              "brier_score": 0.8502,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 7,
+                  "mean_pred": 0.152,
+                  "empirical_acc": 0.1429
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 25,
+                  "mean_pred": 0.3064,
+                  "empirical_acc": 0.16
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 19,
+                  "mean_pred": 0.5102,
+                  "empirical_acc": 0.4211
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 9,
+                  "mean_pred": 0.6988,
+                  "empirical_acc": 0.4444
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 20,
+                  "mean_pred": 0.9669,
+                  "empirical_acc": 0.6
+                }
+              ]
+            },
+            "mean_cpl": 71.0
+          },
+          "clone_50": {
+            "imitation": {
+              "positions": 80,
+              "top1_accuracy": 0.4,
+              "top3_accuracy": 0.625,
+              "top5_accuracy": 0.75,
+              "log_loss": 2.635,
+              "brier_score": 0.8031,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 16,
+                  "mean_pred": 0.1667,
+                  "empirical_acc": 0.0625
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 24,
+                  "mean_pred": 0.2736,
+                  "empirical_acc": 0.2917
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 15,
+                  "mean_pred": 0.4816,
+                  "empirical_acc": 0.6667
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 11,
+                  "mean_pred": 0.6903,
+                  "empirical_acc": 0.6364
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 14,
+                  "mean_pred": 0.9439,
+                  "empirical_acc": 0.5
+                }
+              ]
+            },
+            "mean_cpl": 6.7
+          },
+          "stronger_self": {
+            "imitation": {
+              "positions": 80,
+              "top1_accuracy": 0.3625,
+              "top3_accuracy": 0.625,
+              "top5_accuracy": 0.75,
+              "log_loss": 6.2016,
+              "brier_score": 0.961,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.2-0.4",
+                  "count": 12,
+                  "mean_pred": 0.3418,
+                  "empirical_acc": 0.0
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 19,
+                  "mean_pred": 0.5006,
+                  "empirical_acc": 0.4737
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 12,
+                  "mean_pred": 0.6923,
+                  "empirical_acc": 0.25
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 37,
+                  "mean_pred": 0.9528,
+                  "empirical_acc": 0.4595
+                }
+              ]
+            },
+            "mean_cpl": 1.3
+          },
+          "engine": {
+            "imitation": {
+              "positions": 80,
+              "top1_accuracy": 0.3625,
+              "top3_accuracy": 0.6,
+              "top5_accuracy": 0.725,
+              "log_loss": 9.2901,
+              "brier_score": 1.0491,
+              "legal_move_rate": 1.0,
+              "calibration_bins": [
+                {
+                  "bin": "0.0-0.2",
+                  "count": 1,
+                  "mean_pred": 0.1933,
+                  "empirical_acc": 0.0
+                },
+                {
+                  "bin": "0.2-0.4",
+                  "count": 8,
+                  "mean_pred": 0.3475,
+                  "empirical_acc": 0.5
+                },
+                {
+                  "bin": "0.4-0.6",
+                  "count": 17,
+                  "mean_pred": 0.5007,
+                  "empirical_acc": 0.2941
+                },
+                {
+                  "bin": "0.6-0.8",
+                  "count": 12,
+                  "mean_pred": 0.705,
+                  "empirical_acc": 0.25
+                },
+                {
+                  "bin": "0.8-1.0",
+                  "count": 42,
+                  "mean_pred": 0.9576,
+                  "empirical_acc": 0.4048
+                }
+              ]
+            },
+            "mean_cpl": 0.0
+          }
+        }
+      }
+    }
+  }
+}

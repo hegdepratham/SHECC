@@ -55,11 +55,17 @@ bool OpeningBook::load_tsv(const std::string& path) {
     return !entries_.empty();
 }
 
-Move OpeningBook::probe(uint64_t hash, std::mt19937_64& rng) const {
+Move OpeningBook::probe(uint64_t hash, std::mt19937_64& rng, bool deterministic) const {
     auto it = entries_.find(hash);
     if (it == entries_.end() || it->second.empty()) return MOVE_NONE;
 
     const auto& vec = it->second;
+    if (deterministic) {
+        auto best_it = std::max_element(vec.begin(), vec.end(),
+                                        [](const BookEntry& a, const BookEntry& b) { return a.count < b.count; });
+        return best_it->move;
+    }
+
     uint64_t total = 0;
     for (const auto& e : vec) total += static_cast<uint64_t>(e.count);
     if (total == 0) return MOVE_NONE;

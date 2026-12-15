@@ -1,0 +1,240 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+
+class ApiException implements Exception {
+  final int statusCode;
+  final String message;
+  ApiException(this.statusCode, this.message);
+
+  @override
+  String toString() => message;
+}
+
+class SheccApiClient {
+  static const String _kBaseUrlKey = 'shecc_base_url';
+  static const String _kTokenKey = 'shecc_jwt_token';
+
+  String baseUrl;
+  String? token;
+
+  SheccApiClient({this.baseUrl = 'http://10.0.2.2:8000', this.token});
+
+  Future<void> loadSaved() async {
+    final prefs = await SharedPreferences.getInstance();
+    baseUrl = prefs.getString(_kBaseUrlKey) ?? baseUrl;
+    token = prefs.getString(_kTokenKey);
+  }
+
+  Future<void> setBaseUrl(String url) async {
+    baseUrl = url.trim().replaceAll(RegExp(r'/+$'), '');
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kBaseUrlKey, baseUrl);
+  }
+
+  Future<void> setToken(String? newToken) async {
+    token = newToken;
+    final prefs = await SharedPreferences.getInstance();
+    if (newToken == null) {
+      await prefs.remove(_kTokenKey);
+    } else {
+      await prefs.setString(_kTokenKey, newToken);
+    }
+  }
+
+  String? resolveUrl(String? relPath) {
+    if (relPath == null || relPath.isEmpty) return null;
+    if (relPath.startsWith('http://') || relPath.startsWith('https://')) {
+      return relPath;
+    }
+    return '$baseUrl$relPath';
+  }
+
+  Map<String, String> _headers({bool auth = true}) {
+    final h = <String, String>{'Content-Type': 'application/json'};
+    if (auth && token != null) {
+      h['Authorization'] = 'Bearer $token';
+    }
+    return h;
+  }
+
+  Map<String, dynamic> _decode(http.Response res) {
+    final body = res.body.isEmpty ? <String, dynamic>{} : jsonDecode(res.body);
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      return body is Map<String, dynamic> ? body : {'data': body};
+    }
+    final msg = (body is Map && body['detail'] != null)
+        ? body['detail'].toString()
+        : 'HTTP ${res.statusCode}';
+    throw ApiException(res.statusCode, msg);
+  }
+
+  Future<Map<String, dynamic>> _get(String path, {bool auth = true}) async {
+    final res = await http
+        .get(Uri.parse('$baseUrl$path'), headers: _headers(auth: auth))
+        .timeout(const Duration(seconds: 12));
+    return _decode(res);
+  }
+
+  Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> data,
+      {bool auth = true}) async {
+    final res = await http
+        .post(Uri.parse('$baseUrl$path'),
+            headers: _headers(auth: auth), body: jsonEncode(data))
+        .timeout(const Duration(seconds: 20));
+    return _decode(res);
+  }
+
+  // ---------------- Auth & OTP ----------------
+  Future<Map<String, dynamic>> signup({
+    required String username,
+    required String email,
+    required String phone,
+    required String password,
+  }) =>
+      _post(
+        '/auth/signup',
+        {
+          'username': username,
+          'email': email,
+          'phone': phone,
+          'password': password,
+        },
+        auth: false,
+      );
+
+  Future<Map<String, dynamic>> verifyEmail(String email, String code) async {
+    final res = await _post('/auth/verify-email', {'email': email, 'code': code},
+        auth: false);
+    if (res['access_token'] != null) {
+      await setToken(res['access_token'].toString());
+    }
+    return res;
+  }
+
+  Future<Map<String, dynamic>> login(String identifier, String password) async {
+    final res = await _post(
+        '/auth/login', {'identifier': identifier, 'password': password},
+        auth: false);
+    if (res['access_token'] != null) {
+      await setToken(res['access_token'].toString());
+    }
+    return res;
+  }
+
+  Future<Map<String, dynamic>> recoverRequest(String email) =>
+      _post('/auth/recover/request', {'email': email}, auth: false);
+
+  Future<Map<String, dynamic>> recoverConfirm(
+          String email, String code, String newPassword) =>
+      _post(
+          '/auth/recover/confirm',
+          {'email': email, 'code': code, 'new_password': newPassword},
+          auth: false);
+
+  // ---------------- Profile & PFP ----------------
+  Future<Map<String, dynamic>> getMe() => _get('/me');
+  Future<void> heartbeat() async {
+    try {
+      await _post('/me/heartbeat', {});
+    } catch (_) {}
+  }
+
+  Future<String> uploadAvatar(List<int> bytes, String filename) async {
+    final req = http.MultipartRequest('POST', Uri.parse('$baseUrl/me/avatar'));
+    if (token != null) {
+      req.headers['Authorization'] = 'Bearer $token';
+    }
+    req.files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
+    final streamed = await req.send().timeout(const Duration(seconds: 20));
+    final res = await http.Response.fromStream(streamed);
+    final decoded = _decode(res);
+    return decoded['avatar_url'].toString();
+  }
+
+  // ---------------- Friends, Challenges & Watch ----------------
+  Future<Map<String, dynamic>> getFriends() => _get('/friends');
+  Future<Map<String, dynamic>> requestFriend(String username) =>
+      _post('/friends/request', {'target_username': username});
+  Future<Map<String, dynamic>> acceptFriend(String fid) =>
+      _post('/friends/$fid/accept', {});
+  Future<Map<String, dynamic>> declineFriend(String fid) =>
+      _post('/friends/$fid/decline', {});
+
+  Future<Map<String, dynamic>> getChallenges() => _get('/challenges');
+  Future<Map<String, dynamic>> createChallenge(
+          {String? toUsername, String timeControl = '180+0', bool rated = true}) =>
+      _post('/challenges', {
+        'to_username': toUsername,
+        'time_control': timeControl,
+        'rated': rated,
+      });
+  Future<Map<String, dynamic>> acceptChallenge(String cid) =>
+      _post('/challenges/$cid/accept', {});
+  Future<Map<String, dynamic>> cancelChallenge(String cid) =>
+      _post('/challenges/$cid/cancel', {});
+
+  Future<List<dynamic>> getLiveMatches() async {
+    final r = await _get('/matches/live');
+    return (r['matches'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> getMatchState(String matchId) =>
+      _get('/matches/$matchId');
+
+  // ---------------- Bots & Game Review ----------------
+  Future<List<dynamic>> getBots() async {
+    final r = await _get('/bots', auth: false);
+    return (r['bots'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> playBotMove({
+    required String fen,
+    required String botId,
+    required int ply,
+  }) =>
+      _post('/bots/play-move', {'fen': fen, 'bot_id': botId, 'ply': ply});
+
+  Future<Map<String, dynamic>> finishBotGame({
+    required String botId,
+    required String humanColor,
+    required List<String> movesUci,
+    required String result,
+    required String termination,
+  }) =>
+      _post('/bots/finish-game', {
+        'bot_id': botId,
+        'human_color': humanColor,
+        'moves_uci': movesUci,
+        'result': result,
+        'termination': termination,
+      });
+
+  Future<List<dynamic>> getMyGames() async {
+    final r = await _get('/me/games');
+    return (r['games'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> reviewGame(String gameId) =>
+      _post('/games/$gameId/review', {});
+
+  // ---------------- WebSockets ----------------
+  String _wsBase() {
+    if (baseUrl.startsWith('https://')) {
+      return baseUrl.replaceFirst('https://', 'wss://');
+    }
+    return baseUrl.replaceFirst('http://', 'ws://');
+  }
+
+  WebSocketChannel connectPresence() {
+    final t = Uri.encodeComponent(token ?? '');
+    return WebSocketChannel.connect(Uri.parse('${_wsBase()}/ws/presence?token=$t'));
+  }
+
+  WebSocketChannel connectMatch(String matchId) {
+    final t = Uri.encodeComponent(token ?? '');
+    return WebSocketChannel.connect(
+        Uri.parse('${_wsBase()}/ws/match/$matchId?token=$t'));
+  }
+}

@@ -35,6 +35,11 @@ void loop(const std::string& exe_dir) {
 
     bool use_book = true;
     int game_ply = 0;
+    int multipv_opt = 1;
+    uint64_t seed_opt = 0;
+    bool deterministic_opt = false;
+    int clone_strength_opt = 100;
+    std::string play_mode_opt = "clone";
 
     std::string style_path = resolve_default_path(exe_dir, "data/style_profile.json");
     std::string book_path = resolve_default_path(exe_dir, "data/opening_book.tsv");
@@ -69,12 +74,19 @@ void loop(const std::string& exe_dir) {
             std::cout << "option name StylePath type string default " << style_path << "\n";
             std::cout << "option name Temperature type spin default "
                       << static_cast<int>(style.temperature) << " min 0 max 200\n";
+            std::cout << "option name MultiPV type spin default " << multipv_opt << " min 1 max 10\n";
+            std::cout << "option name Seed type spin default " << seed_opt << " min 0 max 2147483647\n";
+            std::cout << "option name Deterministic type check default " << (deterministic_opt ? "true" : "false") << "\n";
+            std::cout << "option name PlayMode type combo default " << play_mode_opt
+                      << " var clone var stronger_self var engine\n";
+            std::cout << "option name CloneStrength type spin default " << clone_strength_opt << " min 0 max 100\n";
             std::cout << "uciok\n" << std::flush;
         } else if (cmd == "isready") {
             std::cout << "readyok\n" << std::flush;
         } else if (cmd == "ucinewgame") {
             join_search();
             engine.clear();
+            if (seed_opt > 0) engine.set_seed(seed_opt);
             board.set_fen(START_FEN);
             game_ply = 0;
         } else if (cmd == "setoption") {
@@ -105,6 +117,25 @@ void loop(const std::string& exe_dir) {
             } else if (name == "Temperature") {
                 try {
                     style.temperature = std::stod(value);
+                } catch (...) {}
+            } else if (name == "MultiPV") {
+                try {
+                    multipv_opt = std::clamp(std::stoi(value), 1, 10);
+                } catch (...) {}
+            } else if (name == "Seed") {
+                try {
+                    seed_opt = static_cast<uint64_t>(std::max(0LL, std::stoll(value)));
+                    engine.set_seed(seed_opt);
+                } catch (...) {}
+            } else if (name == "Deterministic") {
+                deterministic_opt = (value == "true" || value == "1");
+            } else if (name == "PlayMode") {
+                if (value == "clone" || value == "stronger_self" || value == "engine") {
+                    play_mode_opt = value;
+                }
+            } else if (name == "CloneStrength") {
+                try {
+                    clone_strength_opt = std::clamp(std::stoi(value), 0, 100);
                 } catch (...) {}
             }
         } else if (cmd == "position") {
@@ -167,6 +198,10 @@ void loop(const std::string& exe_dir) {
                 limits.time_left_ms == 0 && !limits.infinite) {
                 limits.max_depth = 6;
             }
+            limits.multipv = multipv_opt;
+            limits.deterministic = deterministic_opt;
+            limits.clone_strength = clone_strength_opt;
+            limits.play_mode = play_mode_opt;
 
             search_thread = std::jthread([&, limits, game_ply]() {
                 Board local_board = board;

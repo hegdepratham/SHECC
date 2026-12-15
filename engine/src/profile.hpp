@@ -31,7 +31,7 @@ struct BookEntry {
 class OpeningBook {
 public:
     bool load_tsv(const std::string& path);
-    Move probe(uint64_t hash, std::mt19937_64& rng) const;
+    Move probe(uint64_t hash, std::mt19937_64& rng, bool deterministic = false) const;
     size_t position_count() const { return entries_.size(); }
     void clear() { entries_.clear(); }
 

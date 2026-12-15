@@ -2,8 +2,13 @@
 build/
 dist/
 *.exe
+*.apk
 *.spec
 *.lnk
+mobile/build/
+mobile/.dart_tool/
+mobile/android/.gradle/
+mobile/android/local.properties
 
 # Python cache
 __pycache__/
@@ -13,3 +18,13 @@ venv/
 
 # Large local/raw PGN dumps (keep opening_book.tsv, style_profile.json, db_state.json.gz)
 data/*.pgn
+data/profiles/
+data/profile_history/
+
+# Secrets, local dev DBs & user uploads
+.env
+*.env.local
+server/*.db
+server/*.sqlite3
+server/uploads/
+.pytest_cache/

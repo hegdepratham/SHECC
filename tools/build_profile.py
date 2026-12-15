@@ -13,6 +13,13 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
+_TOOLS_DIR = str(Path(__file__).resolve().parent)
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+
+from chess_db import PROFILE_SCHEMA_VERSION, _confidence_entry, clamp, four_field_fen
+from profile_history import record_profile_snapshot
+
 try:
     import chess
     import chess.engine
@@ -24,16 +31,6 @@ except ImportError:
         file=sys.stderr,
     )
     sys.exit(1)
-
-
-def four_field_fen(board: chess.Board) -> str:
-    # Use en_passant="fen" so ep square matches C++ Board::to_fen(true)
-    parts = board.fen(en_passant="fen").split(" ")
-    return " ".join(parts[:4])
-
-
-def clamp(val: float, lo: float, hi: float) -> float:
-    return max(lo, min(hi, val))
 
 
 def main() -> int:
@@ -246,6 +243,7 @@ def main() -> int:
         depth_cap = 4 if avg_rating < 1000 else (5 if avg_rating < 1500 else 6)
 
     profile = {
+        "schema_version": PROFILE_SCHEMA_VERSION,
         "player_name": player_name,
         "games_analyzed": games_analyzed,
         "total_moves_analyzed": total_my_moves,
@@ -269,11 +267,19 @@ def main() -> int:
             "queenside_castles": queenside_castles,
             "queen_trade_rate": round(q_trade_rate, 3) if queen_trade_opportunities else None,
         },
+        "traits_confidence": {
+            "aggression": _confidence_entry(round(aggression, 3), total_my_moves, 500),
+            "trade_bias": _confidence_entry(round(trade_bias, 2), queen_trade_opportunities, 50),
+            "castling_bonus": _confidence_entry(round(castling_bonus, 3), player_sides_count, 50),
+            "minor_piece_bias": _confidence_entry(round(knight_bias - bishop_bias, 3), knights_traded + bishops_traded, 100),
+            "rating_estimate": _confidence_entry(round(avg_rating, 1), len(ratings), 50),
+        },
     }
 
     style_out = Path(args.style_out)
     style_out.parent.mkdir(parents=True, exist_ok=True)
     style_out.write_text(json.dumps(profile, indent=2) + "\n", encoding="utf-8")
+    record_profile_snapshot(profile, style_out.parent / "profile_history", reason="build_profile_cli", book_entries=total_book_entries)
 
     print(f"[DONE] Analyzed {games_analyzed} games ({total_my_moves} moves) for '{player_name}'")
     print(f"       Opening book: {len(book_counts)} positions, {total_book_entries} move entries -> {book_out}")

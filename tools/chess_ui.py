@@ -19,7 +19,7 @@ import threading
 import tkinter as tk
 from datetime import datetime, timezone
 from pathlib import Path
-from tkinter import messagebox, simpledialog, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 import chess
 import chess.engine
@@ -36,6 +36,26 @@ else:
         sys.path.insert(0, str(BUNDLE_DIR / "tools"))
 
 from chess_db import ChessProfileDB  # noqa: E402
+from memory_explain import HistoricalMemoryIndex, explain_move_decision, format_explanation_text  # noqa: E402
+from move_selector import PersonalityMoveSelector, SelectorConfig, get_engine_candidate_scores  # noqa: E402
+from profile_history import (  # noqa: E402
+    apply_imported_bundle,
+    compare_profiles,
+    export_profile_bundle,
+    format_profile_diff,
+    list_profile_history,
+    load_snapshot_profile,
+    parse_and_validate_bundle,
+    record_profile_snapshot,
+)
+from profile_lifecycle import (  # noqa: E402
+    ConsentRequiredError,
+    ProfileManager,
+    detect_profile_drift,
+    promote_candidate_profile,
+    rollback_profile,
+    shadow_evaluate_candidate,
+)
 
 
 def _resolve_data_file(rel: str) -> Path:
@@ -54,69 +74,93 @@ USER_STYLE_JSON = USER_DATA_DIR / "style_profile.json"
 USER_BOOK_TSV = USER_DATA_DIR / "opening_book.tsv"
 USER_PGN_PATH = USER_DATA_DIR / "my_games.pgn"
 PLAYED_PGN = USER_DATA_DIR / "played_games.pgn"
+USER_HISTORY_DIR = USER_DATA_DIR / "profile_history"
+
+DEFAULT_POLICY_WEIGHTS_17 = [
+    2.24, 2.46, 2.20, 2.11, 1.24, 1.82, 0.74, 0.51, -0.12, 1.00, -0.63,
+    -1.98, 0.59, 0.76, 0.72, 0.58, -0.30,
+]
 
 BOARD_THEMES = {
-    "Green": {
-        "light": "#eeeed2",
-        "dark": "#769656",
-        "last_light": "#f5f682",
-        "last_dark": "#b9ca43",
-        "sel_light": "#f5f682",
-        "sel_dark": "#baca2b",
-        "dot_light": "#d6d6b8",
-        "dot_dark": "#5e7a43",
-        "lbl_on_light": "#769656",
-        "lbl_on_dark": "#eeeed2",
-        "best_arrow": "#4aa3df",
-        "last_arrow": "#c9a227",
-        "user_arrow": "#f59b23",
+    "Midnight": {
+        "light": "#dce4ef",
+        "dark": "#4d6480",
+        "last_light": "#fde68a",
+        "last_dark": "#84a59d",
+        "sel_light": "#fde68a",
+        "sel_dark": "#94b49f",
+        "dot_light": "#b6c4d6",
+        "dot_dark": "#394d66",
+        "lbl_on_light": "#4d6480",
+        "lbl_on_dark": "#dce4ef",
+        "best_arrow": "#38bdf8",
+        "last_arrow": "#f59e0b",
+        "user_arrow": "#fb7185",
     },
-    "Walnut": {
+    "Obsidian Steel": {
+        "light": "#cfd8e3",
+        "dark": "#334155",
+        "last_light": "#fef08a",
+        "last_dark": "#64748b",
+        "sel_light": "#fef08a",
+        "sel_dark": "#64748b",
+        "dot_light": "#aeb9c7",
+        "dot_dark": "#243040",
+        "lbl_on_light": "#334155",
+        "lbl_on_dark": "#cfd8e3",
+        "best_arrow": "#38bdf8",
+        "last_arrow": "#f59e0b",
+        "user_arrow": "#f97316",
+    },
+    "Walnut Studio": {
         "light": "#f0d9b5",
-        "dark": "#b58863",
+        "dark": "#9c6b49",
         "last_light": "#f7ec75",
-        "last_dark": "#dbc34f",
+        "last_dark": "#c9a649",
         "sel_light": "#f7ec75",
-        "sel_dark": "#dbc34f",
+        "sel_dark": "#c9a649",
         "dot_light": "#d6be9a",
-        "dot_dark": "#966f4e",
-        "lbl_on_light": "#9c724f",
+        "dot_dark": "#7d5336",
+        "lbl_on_light": "#85583a",
         "lbl_on_dark": "#f0d9b5",
-        "best_arrow": "#4aa3df",
-        "last_arrow": "#b88a1c",
-        "user_arrow": "#81b64c",
+        "best_arrow": "#38bdf8",
+        "last_arrow": "#d97706",
+        "user_arrow": "#3b82f6",
     },
-    "Blue": {
-        "light": "#eae9d2",
-        "dark": "#4b7399",
-        "last_light": "#ffff99",
-        "last_dark": "#7aa6c2",
-        "sel_light": "#ffff99",
-        "sel_dark": "#7aa6c2",
-        "dot_light": "#cfd0ba",
-        "dot_dark": "#3b5d7d",
-        "lbl_on_light": "#4b7399",
-        "lbl_on_dark": "#eae9d2",
-        "best_arrow": "#81b64c",
-        "last_arrow": "#d4ad2c",
-        "user_arrow": "#f59b23",
+    "Emerald Classic": {
+        "light": "#eaeed5",
+        "dark": "#567d62",
+        "last_light": "#f5f682",
+        "last_dark": "#9eb85b",
+        "sel_light": "#f5f682",
+        "sel_dark": "#9eb85b",
+        "dot_light": "#cbd3b2",
+        "dot_dark": "#42634c",
+        "lbl_on_light": "#567d62",
+        "lbl_on_dark": "#eaeed5",
+        "best_arrow": "#38bdf8",
+        "last_arrow": "#f59e0b",
+        "user_arrow": "#f97316",
     },
 }
 
-HILITE_CHECK = "#e04848"
+HILITE_CHECK = "#ef4444"
 PIECE_VALUES = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
 UNI_CAP_W = {chess.QUEEN: "♕", chess.ROOK: "♖", chess.BISHOP: "♗", chess.KNIGHT: "♘", chess.PAWN: "♙"}
 UNI_CAP_B = {chess.QUEEN: "♛", chess.ROOK: "♜", chess.BISHOP: "♝", chess.KNIGHT: "♞", chess.PAWN: "♟"}
 
-BG_MAIN = "#302e2b"
-BG_PANEL = "#262522"
-BG_CARD = "#201f1c"
-BG_INPUT = "#181715"
-FG_TEXT = "#ffffff"
-FG_MUTED = "#aba7a0"
-ACCENT = "#81b64c"
-ACCENT_HOVER = "#95cc5e"
-ACCENT_BLUE = "#5dade2"
+BG_MAIN = "#0d1117"
+BG_PANEL = "#141b24"
+BG_CARD = "#1b2432"
+BG_INPUT = "#0a0e14"
+BORDER_SUBTLE = "#293548"
+FG_TEXT = "#f1f5f9"
+FG_MUTED = "#94a3b8"
+ACCENT = "#3b82f6"
+ACCENT_HOVER = "#60a5fa"
+ACCENT_BLUE = "#38bdf8"
+ACCENT_AMBER = "#f59e0b"
+ACCENT_GOOD = "#10b981"
 
 PIECE_FILES = {
     "P": "wP.png", "N": "wN.png", "B": "wB.png", "R": "wR.png", "Q": "wQ.png", "K": "wK.png",
@@ -146,7 +190,7 @@ class Tooltip:
         tw.configure(bg=ACCENT)
         inner = tk.Label(
             tw, text=self.text, justify=tk.LEFT, wraplength=260,
-            bg="#1a1917", fg="#f5f5f5", font=("Segoe UI", 8),
+            bg="#0f172a", fg="#f1f5f9", font=("Segoe UI", 8),
             padx=8, pady=5
         )
         inner.pack(padx=1, pady=1)
@@ -174,11 +218,11 @@ class Tooltip:
 
 def make_info_badge(parent: tk.Widget, tip_text: str, bg: str = BG_CARD) -> tk.Label:
     lbl = tk.Label(
-        parent, text="ⓘ", bg=bg, fg="#96928b",
+        parent, text="ⓘ", bg=bg, fg="#64748b",
         font=("Segoe UI", 9, "bold"), cursor="question_arrow", padx=3
     )
-    lbl.bind("<Enter>", lambda e: lbl.config(fg=ACCENT), add="+")
-    lbl.bind("<Leave>", lambda e: lbl.config(fg="#96928b"), add="+")
+    lbl.bind("<Enter>", lambda e: lbl.config(fg=ACCENT_BLUE), add="+")
+    lbl.bind("<Leave>", lambda e: lbl.config(fg="#64748b"), add="+")
     Tooltip(lbl, tip_text)
     return lbl
 
@@ -217,14 +261,18 @@ class ChessCloneApp:
 
         self.assets = PieceAssetManager(PIECES_DIR)
         self.db_lock = threading.Lock()
+        self.active_profile_id = "ptm"
+        self.profile_manager = ProfileManager(USER_DATA_DIR)
         self.db = self._load_or_init_db()
 
         self.profile_name = self.db.player_name
         self.profile_temp = 0.0
         self.profile_rating = 0
         self.games_count = self.db.games_analyzed
+        self.local_games_count = self.db.local_games_analyzed
         self.book_positions = len(self.db.book_counts)
         self.aggression = 1.0
+        self.include_local_in_profile_var = tk.BooleanVar(value=False)
         self._refresh_profile_metadata()
 
         # Game / History state
@@ -236,10 +284,14 @@ class ChessCloneApp:
 
         # Modes & UI vars
         self.active_screen = "home"  # "home" or "game"
+        self.active_hub_tab = "bots"
         self.mode_var = tk.StringVar(value="bot")  # "bot", "2p", "analysis"
-        self.theme_var = tk.StringVar(value="Green")
+        self.theme_var = tk.StringVar(value="Midnight")
         self.human_color_var = tk.StringVar(value="white")
         self.bot_style_var = tk.BooleanVar(value=True)
+        self.bot_play_mode_var = tk.StringVar(value="clone")  # "clone", "stronger_self", "engine"
+        self.clone_strength_var = tk.IntVar(value=100)
+        self.imitate_mistakes_var = tk.BooleanVar(value=True)
         self.lock_board_var = tk.BooleanVar(value=True)
         self.auto_flip_2p_var = tk.BooleanVar(value=False)
         self.live_eval_var = tk.BooleanVar(value=True)
@@ -275,39 +327,76 @@ class ChessCloneApp:
         self.best_move_arrow: tuple[int, int] | None = None
         self.eval_cp = 0
         self.eval_text = "0.0"
+        self.memory_index: HistoricalMemoryIndex | None = None
+        self.memory_lock = threading.Lock()
+        self.last_explanation_text: str = ""
 
         self._configure_ttk_styles()
         self._build_home_screen()
         self._build_game_screen()
         self._start_engine()
+        self._start_memory_index_loader()
         self.show_home()
         self.root.after(40, self._poll_ui_queue)
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
     # ---------------- Database & Profile Helpers ----------------
+    def _profile_paths(self) -> dict[str, Path]:
+        if getattr(self, "active_profile_id", "ptm") == "ptm":
+            return {
+                "dir": USER_DATA_DIR,
+                "db": USER_DB_PATH,
+                "style": USER_STYLE_JSON,
+                "book": USER_BOOK_TSV,
+                "pgn": USER_PGN_PATH,
+                "played_pgn": PLAYED_PGN,
+                "history": USER_HISTORY_DIR,
+                "backups": USER_DATA_DIR / "backups",
+            }
+        return self.profile_manager.get_paths(self.active_profile_id)
+
+    def _switch_active_profile(self, profile_id: str) -> None:
+        self.profile_manager.require_consent(profile_id)
+        self.active_profile_id = profile_id
+        self.db = self._load_or_init_db()
+        self._reload_engine_profile()
+        self._start_memory_index_loader()
+
     def _load_or_init_db(self) -> ChessProfileDB:
-        if USER_DB_PATH.exists():
+        pths = self._profile_paths()
+        if pths["db"].exists():
             try:
-                return ChessProfileDB.load(USER_DB_PATH)
+                return ChessProfileDB.load(pths["db"])
             except Exception:
                 pass
-        bundled_db = BUNDLE_DIR / "data" / "db_state.json.gz"
-        if bundled_db.exists():
-            try:
-                USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(bundled_db, USER_DB_PATH)
-                return ChessProfileDB.load(USER_DB_PATH)
-            except Exception:
-                pass
-        db = ChessProfileDB("ptm")
-        pgn_src = _resolve_data_file("data/my_games.pgn")
-        if pgn_src.exists():
-            db.ingest_pgn_text(pgn_src.read_text(encoding="utf-8", errors="replace"))
+        if getattr(self, "active_profile_id", "ptm") == "ptm":
+            bundled_db = BUNDLE_DIR / "data" / "db_state.json.gz"
+            if bundled_db.exists():
+                try:
+                    USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(bundled_db, pths["db"])
+                    return ChessProfileDB.load(pths["db"])
+                except Exception:
+                    pass
+            db = ChessProfileDB("ptm")
+            pgn_src = _resolve_data_file("data/my_games.pgn")
+            if pgn_src.exists():
+                db.ingest_pgn_text(pgn_src.read_text(encoding="utf-8", errors="replace"))
+            return db
+        manifest = self.profile_manager.get_manifest(self.active_profile_id)
+        db = ChessProfileDB(player_name=manifest.get("display_name", self.active_profile_id))
+        t_list = list(manifest.get("targets", []))
+        db.targets = t_list
+        db.sync_accounts = list(t_list)
+        db.player_weights = {t.lower(): 3 for t in t_list}
         return db
 
     def _refresh_profile_metadata(self) -> None:
-        self.book_positions = len(self.db.book_counts)
-        style_p = USER_STYLE_JSON if USER_STYLE_JSON.exists() else _resolve_data_file("data/style_profile.json")
+        include_local = getattr(self, "include_local_in_profile_var", None)
+        inc = bool(include_local.get()) if include_local is not None else False
+        self.book_positions = len(self.db.book_counts) + (len(self.db.local_book_counts) if inc else 0)
+        self.local_games_count = self.db.local_games_analyzed
+        style_p = self._active_style_path()
         if style_p.exists():
             try:
                 data = json.loads(style_p.read_text(encoding="utf-8"))
@@ -319,7 +408,7 @@ class ChessCloneApp:
                 return
             except Exception:
                 pass
-        style = self.db.build_style_dict()
+        style = self.db.build_style_dict(include_local=inc)
         self.profile_name = style["player_name"]
         self.profile_temp = float(style["temperature"])
         self.profile_rating = int(round(float(style["avg_rating"])))
@@ -327,10 +416,16 @@ class ChessCloneApp:
         self.aggression = float(style["aggression"])
 
     def _active_book_path(self) -> Path:
-        return USER_BOOK_TSV if USER_BOOK_TSV.exists() else _resolve_data_file("data/opening_book.tsv")
+        pths = self._profile_paths()
+        if pths["book"].exists() or getattr(self, "active_profile_id", "ptm") != "ptm":
+            return pths["book"]
+        return _resolve_data_file("data/opening_book.tsv")
 
     def _active_style_path(self) -> Path:
-        return USER_STYLE_JSON if USER_STYLE_JSON.exists() else _resolve_data_file("data/style_profile.json")
+        pths = self._profile_paths()
+        if pths["style"].exists() or getattr(self, "active_profile_id", "ptm") != "ptm":
+            return pths["style"]
+        return _resolve_data_file("data/style_profile.json")
 
     def _reload_engine_profile(self) -> None:
         self._refresh_profile_metadata()
@@ -357,10 +452,14 @@ class ChessCloneApp:
         style = ttk.Style()
         style.theme_use("clam")
         style.configure("TFrame", background=BG_MAIN)
-        style.configure("TButton", background="#3a3834", foreground=FG_TEXT, borderwidth=0, font=("Segoe UI", 9, "bold"), padding=7)
-        style.map("TButton", background=[("active", "#4d4a45")], foreground=[("disabled", "#706d67")])
-        style.configure("Green.TButton", background=ACCENT, foreground="#ffffff", borderwidth=0, font=("Segoe UI", 10, "bold"), padding=8)
+        style.configure("TButton", background="#243042", foreground=FG_TEXT, borderwidth=0, font=("Segoe UI", 9, "bold"), padding=8)
+        style.map("TButton", background=[("active", "#334155")], foreground=[("disabled", "#64748b")])
+        style.configure("Green.TButton", background=ACCENT, foreground="#ffffff", borderwidth=0, font=("Segoe UI", 10, "bold"), padding=9)
         style.map("Green.TButton", background=[("active", ACCENT_HOVER)])
+        style.configure("Nav.TButton", background=BG_PANEL, foreground=FG_MUTED, borderwidth=0, font=("Segoe UI", 10, "bold"), padding=(14, 11), anchor="w")
+        style.map("Nav.TButton", background=[("active", "#1e293b")], foreground=[("active", FG_TEXT)])
+        style.configure("NavActive.TButton", background="#1e3a5f", foreground="#ffffff", borderwidth=0, font=("Segoe UI", 10, "bold"), padding=(14, 11), anchor="w")
+        style.map("NavActive.TButton", background=[("active", "#254a78")])
         style.configure("TRadiobutton", background=BG_CARD, foreground=FG_TEXT, font=("Segoe UI", 9))
         style.map("TRadiobutton", background=[("active", BG_CARD)])
         style.configure("TCheckbutton", background=BG_CARD, foreground=FG_TEXT, font=("Segoe UI", 9))
@@ -369,176 +468,382 @@ class ChessCloneApp:
     def _build_home_screen(self) -> None:
         self.home_frame = tk.Frame(self.root, bg=BG_MAIN)
 
-        container = tk.Frame(self.home_frame, bg=BG_MAIN)
-        container.pack(fill=tk.BOTH, expand=True, padx=32, pady=18)
+        shell = tk.Frame(self.home_frame, bg=BG_MAIN)
+        shell.pack(fill=tk.BOTH, expand=True)
 
-        # Hero Banner
-        hero = tk.Frame(container, bg=BG_PANEL, padx=20, pady=14)
-        hero.pack(fill=tk.X, pady=(0, 12))
+        # Left Navigation Rail (Studio Shell)
+        nav_rail = tk.Frame(shell, bg=BG_PANEL, width=228, highlightthickness=1, highlightbackground=BORDER_SUBTLE)
+        nav_rail.pack(side=tk.LEFT, fill=tk.Y)
+        nav_rail.pack_propagate(False)
 
-        hero_top = tk.Frame(hero, bg=BG_PANEL)
-        hero_top.pack(fill=tk.X)
-        hero_icon = self.assets.get("N", 44)
+        brand = tk.Frame(nav_rail, bg=BG_PANEL, padx=16, pady=18)
+        brand.pack(fill=tk.X)
+        hero_icon = self.assets.get("N", 38)
         if hero_icon is not None:
             self._hero_icon = hero_icon
-            tk.Label(hero_top, image=hero_icon, bg=BG_PANEL).pack(side=tk.LEFT, padx=(0, 12))
-        title_col = tk.Frame(hero_top, bg=BG_PANEL)
-        title_col.pack(side=tk.LEFT, fill=tk.X, expand=True)
+            tk.Label(brand, image=hero_icon, bg=BG_PANEL).pack(side=tk.LEFT, padx=(0, 10))
+        b_col = tk.Frame(brand, bg=BG_PANEL)
+        b_col.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        tk.Label(b_col, text="SHECC", bg=BG_PANEL, fg=ACCENT_BLUE, font=("Segoe UI", 18, "bold"), anchor="w").pack(anchor="w")
+        tk.Label(b_col, text="Digital Chess Twin", bg=BG_PANEL, fg=FG_MUTED, font=("Segoe UI", 8, "bold"), anchor="w").pack(anchor="w")
+
+        self.nav_profile_badge = tk.Label(
+            nav_rail, text="", bg=BG_CARD, fg=FG_TEXT, font=("Segoe UI", 8, "bold"),
+            anchor="w", padx=12, pady=8, highlightthickness=1, highlightbackground=BORDER_SUBTLE
+        )
+        self.nav_profile_badge.pack(fill=tk.X, padx=12, pady=(0, 14))
+
+        self.nav_buttons: dict[str, ttk.Button] = {}
+        for tab_id, label in [
+            ("bots", "  Play vs Bots"),
+            ("versus", "  Versus & Board"),
+            ("profile", "  Profiles & Lifecycle"),
+            ("stats", "  Player DNA & Stats"),
+            ("settings", "  Settings & Sync"),
+        ]:
+            btn = ttk.Button(nav_rail, text=label, style="Nav.TButton", command=lambda t=tab_id: self._select_hub_tab(t))
+            btn.pack(fill=tk.X, padx=10, pady=3)
+            self.nav_buttons[tab_id] = btn
+
         tk.Label(
-            title_col, text="SHECC", bg=BG_PANEL, fg=ACCENT,
-            font=("Segoe UI", 22, "bold"), anchor="w"
-        ).pack(anchor="w")
-        tk.Label(
-            title_col, text="Your personalized chess engine, 2-player board, analysis board & piece editor",
-            bg=BG_PANEL, fg=FG_MUTED, font=("Segoe UI", 10), anchor="w"
-        ).pack(anchor="w")
+            nav_rail, text="Schema v2 • Seeded & Traceable",
+            bg=BG_PANEL, fg="#64748b", font=("Segoe UI", 8), anchor="w", padx=14, pady=12
+        ).pack(side=tk.BOTTOM, fill=tk.X)
+
+        # Right Workspace Column (Top Stats Strip + Active Tab Content + Bottom Status Strip)
+        workspace = tk.Frame(shell, bg=BG_MAIN)
+        workspace.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=22, pady=16)
 
         self.home_stats_lbl = tk.Label(
-            hero, text="", bg=BG_CARD, fg="#e8e6e1",
-            font=("Segoe UI", 10, "bold"), anchor="w", padx=12, pady=8
+            workspace, text="", bg=BG_PANEL, fg=FG_TEXT,
+            font=("Segoe UI", 10, "bold"), anchor="w", padx=14, pady=10,
+            highlightthickness=1, highlightbackground=BORDER_SUBTLE
         )
-        self.home_stats_lbl.pack(fill=tk.X, pady=(12, 0))
+        self.home_stats_lbl.pack(fill=tk.X, pady=(0, 12))
 
-        # Bottom Sync & Accounts Card (packed bottom first so it is NEVER clipped)
-        sync_card = tk.Frame(container, bg=BG_PANEL, padx=18, pady=12)
-        sync_card.pack(side=tk.BOTTOM, fill=tk.X, pady=(12, 0))
-
-        sync_top = tk.Frame(sync_card, bg=BG_PANEL)
-        sync_top.pack(fill=tk.X)
-
-        left_sync = tk.Frame(sync_top, bg=BG_PANEL)
-        left_sync.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        lbl_row = tk.Frame(left_sync, bg=BG_PANEL)
-        lbl_row.pack(anchor="w")
-        tk.Label(lbl_row, text="Database & Chess.com Sync", bg=BG_PANEL, fg=FG_TEXT, font=("Segoe UI", 11, "bold")).pack(side=tk.LEFT)
-        make_info_badge(lbl_row, "Games played here auto-sync to your database. Click Sync Chess.com to pull new online games without duplicates.", bg=BG_PANEL).pack(side=tk.LEFT, padx=4)
-        self.home_accounts_lbl = tk.Label(left_sync, text="", bg=BG_PANEL, fg=FG_MUTED, font=("Segoe UI", 9), anchor="w")
-        self.home_accounts_lbl.pack(anchor="w", pady=(2, 0))
-
-        btn_sync_col = tk.Frame(sync_top, bg=BG_PANEL)
-        btn_sync_col.pack(side=tk.RIGHT)
-        ttk.Button(btn_sync_col, text="Sync Chess.com", style="Green.TButton", command=self._sync_chesscom_clicked).pack(side=tk.LEFT, padx=(0, 8))
-        ttk.Button(btn_sync_col, text="Edit Accounts", command=self._edit_sync_accounts).pack(side=tk.LEFT)
-
+        footer = tk.Frame(workspace, bg=BG_PANEL, padx=14, pady=8, highlightthickness=1, highlightbackground=BORDER_SUBTLE)
+        footer.pack(side=tk.BOTTOM, fill=tk.X, pady=(12, 0))
         self.home_status_lbl = tk.Label(
-            sync_card, text="Ready • Local matches auto-save & update your clone profile.",
-            bg=BG_PANEL, fg=ACCENT, font=("Segoe UI", 9, "bold"), anchor="w"
+            footer, text="Ready • Historical games stay isolated from local SHECC matches.",
+            bg=BG_PANEL, fg=ACCENT_BLUE, font=("Segoe UI", 9, "bold"), anchor="w"
         )
-        self.home_status_lbl.pack(fill=tk.X, pady=(8, 0))
+        self.home_status_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        ttk.Button(footer, text="Sync Chess.com", style="Green.TButton", command=self._sync_chesscom_clicked).pack(side=tk.RIGHT)
 
-        # 2x2 Mode Cards Grid
-        grid = tk.Frame(container, bg=BG_MAIN)
-        grid.pack(fill=tk.BOTH, expand=True)
-        grid.columnconfigure(0, weight=1, uniform="col")
-        grid.columnconfigure(1, weight=1, uniform="col")
-        grid.rowconfigure(0, weight=1, uniform="row")
-        grid.rowconfigure(1, weight=1, uniform="row")
+        self.hub_body = tk.Frame(workspace, bg=BG_MAIN)
+        self.hub_body.pack(fill=tk.BOTH, expand=True)
 
-        # Card 1: Play vs Bot
-        c1 = self._make_home_card(
-            grid, 0, 0,
-            "Play vs Clone Bot",
-            "Play against your personal clone trained 3:1 on your own Chess.com accounts. Games you play here auto-sync into the bot's database."
+        self.hub_tabs: dict[str, tk.Frame] = {}
+        self._build_tab_bots()
+        self._build_tab_versus()
+        self._build_tab_profile()
+        self._build_tab_stats()
+        self._build_tab_settings()
+
+        self._select_hub_tab("bots")
+        self._update_home_stats()
+
+    def _select_hub_tab(self, tab_id: str) -> None:
+        self.active_hub_tab = tab_id
+        for tid, frame in self.hub_tabs.items():
+            if tid == tab_id:
+                frame.pack(fill=tk.BOTH, expand=True)
+            else:
+                frame.pack_forget()
+        for tid, btn in self.nav_buttons.items():
+            btn.configure(style="NavActive.TButton" if tid == tab_id else "Nav.TButton")
+        if tab_id == "stats":
+            self._refresh_stats_tab()
+        elif tab_id == "profile":
+            self._refresh_profile_tab()
+
+    def _make_section_card(self, parent: tk.Widget, title: str, subtitle: str) -> tk.Frame:
+        card = tk.Frame(
+            parent, bg=BG_CARD, padx=18, pady=14,
+            highlightthickness=1, highlightbackground=BORDER_SUBTLE
         )
+        hdr = tk.Frame(card, bg=BG_CARD)
+        hdr.pack(fill=tk.X)
+        tk.Label(hdr, text=title, bg=BG_CARD, fg=FG_TEXT, font=("Segoe UI", 13, "bold")).pack(side=tk.LEFT)
+        make_info_badge(hdr, subtitle).pack(side=tk.RIGHT)
+        tk.Label(
+            card, text=subtitle, bg=BG_CARD, fg=FG_MUTED, font=("Segoe UI", 9),
+            anchor="w", justify=tk.LEFT, wraplength=640
+        ).pack(fill=tk.X, pady=(4, 10))
+        return card
+
+    def _build_tab_bots(self) -> None:
+        tab = tk.Frame(self.hub_body, bg=BG_MAIN)
+        self.hub_tabs["bots"] = tab
+
+        c1 = self._make_section_card(
+            tab,
+            "Play Against SHECC Digital Twin",
+            "Select your personality engine mode, color, imitation balance, and blunder tolerance before starting."
+        )
+        c1.pack(fill=tk.BOTH, expand=True)
+
         r_side = tk.Frame(c1, bg=BG_CARD)
-        r_side.pack(fill=tk.X, pady=4)
-        tk.Label(r_side, text="Play as:", bg=BG_CARD, fg=FG_MUTED, font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT)
+        r_side.pack(fill=tk.X, pady=6)
+        tk.Label(r_side, text="Play As:", bg=BG_CARD, fg=FG_MUTED, font=("Segoe UI", 10, "bold"), width=16, anchor="w").pack(side=tk.LEFT)
         ttk.Radiobutton(r_side, text="White", variable=self.human_color_var, value="white").pack(side=tk.LEFT, padx=8)
-        ttk.Radiobutton(r_side, text="Black", variable=self.human_color_var, value="black").pack(side=tk.LEFT, padx=4)
-        make_info_badge(r_side, "Choose whether you start as White or Black.").pack(side=tk.RIGHT)
+        ttk.Radiobutton(r_side, text="Black", variable=self.human_color_var, value="black").pack(side=tk.LEFT, padx=8)
+        make_info_badge(r_side, "Choose whether you start on White or Black.").pack(side=tk.RIGHT)
 
         r_opt1 = tk.Frame(c1, bg=BG_CARD)
-        r_opt1.pack(fill=tk.X, pady=2)
-        ttk.Checkbutton(r_opt1, text="Use Clone Style & Opening Book", variable=self.bot_style_var).pack(side=tk.LEFT)
-        make_info_badge(r_opt1, "ON: Mirrors your openings & playing style. OFF: Plays at full engine strength.").pack(side=tk.RIGHT)
+        r_opt1.pack(fill=tk.X, pady=6)
+        tk.Label(r_opt1, text="Bot Persona:", bg=BG_CARD, fg=FG_MUTED, font=("Segoe UI", 10, "bold"), width=16, anchor="w").pack(side=tk.LEFT)
+        ttk.Radiobutton(r_opt1, text="Clone (True Style)", variable=self.bot_play_mode_var, value="clone", command=self._on_bot_mode_selected).pack(side=tk.LEFT, padx=6)
+        ttk.Radiobutton(r_opt1, text="Stronger Self (Coach)", variable=self.bot_play_mode_var, value="stronger_self", command=self._on_bot_mode_selected).pack(side=tk.LEFT, padx=6)
+        ttk.Radiobutton(r_opt1, text="Pure Engine", variable=self.bot_play_mode_var, value="engine", command=self._on_bot_mode_selected).pack(side=tk.LEFT, padx=6)
+        make_info_badge(r_opt1, "Clone reproduces your real choices; Stronger Self keeps your style while cutting blunders; Engine plays purely objectively.").pack(side=tk.RIGHT)
+
+        r_opt_str = tk.Frame(c1, bg=BG_CARD)
+        r_opt_str.pack(fill=tk.X, pady=6)
+        tk.Label(r_opt_str, text="Clone Strength:", bg=BG_CARD, fg=FG_MUTED, font=("Segoe UI", 10, "bold"), width=16, anchor="w").pack(side=tk.LEFT)
+        tk.Scale(
+            r_opt_str, from_=0, to=100, orient=tk.HORIZONTAL, variable=self.clone_strength_var,
+            bg=BG_CARD, fg=FG_TEXT, troughcolor=BG_INPUT, highlightthickness=0, length=200, showvalue=True
+        ).pack(side=tk.LEFT, padx=6)
+        make_info_badge(r_opt_str, "0 = objective chess strength, 100 = full personal imitation weight.").pack(side=tk.RIGHT)
+
+        r_opt_err = tk.Frame(c1, bg=BG_CARD)
+        r_opt_err.pack(fill=tk.X, pady=6)
+        ttk.Checkbutton(r_opt_err, text="Imitate Mistakes (include characteristic risks/errors)", variable=self.imitate_mistakes_var, command=self._apply_engine_style_options).pack(side=tk.LEFT)
+        make_info_badge(r_opt_err, "Uncheck to suppress avoidable blunders (>=150 cp) while preserving openings and style.").pack(side=tk.RIGHT)
 
         r_opt2 = tk.Frame(c1, bg=BG_CARD)
-        r_opt2.pack(fill=tk.X, pady=2)
-        ttk.Checkbutton(r_opt2, text="Lock Board to My Side", variable=self.lock_board_var).pack(side=tk.LEFT)
-        make_info_badge(r_opt2, "Keeps your chosen side locked at the bottom of the board.").pack(side=tk.RIGHT)
+        r_opt2.pack(fill=tk.X, pady=6)
+        ttk.Checkbutton(r_opt2, text="Lock Board Orientation to My Side", variable=self.lock_board_var).pack(side=tk.LEFT)
+        make_info_badge(r_opt2, "Locks the board so your side stays at the bottom throughout the game.").pack(side=tk.RIGHT)
 
-        ttk.Button(c1, text="Start Bot Match", style="Green.TButton", command=lambda: self.launch_mode("bot")).pack(side=tk.BOTTOM, fill=tk.X, pady=(8, 0))
+        ttk.Button(c1, text="Start Bot Match →", style="Green.TButton", command=lambda: self.launch_mode("bot")).pack(side=tk.BOTTOM, fill=tk.X, pady=(12, 0))
 
-        # Card 2: 2 Players
-        c2 = self._make_home_card(
-            grid, 0, 1,
-            "2 Players (Pass & Play)",
-            "Play locally against a friend on the same screen with full Chess.com rules and live evaluation bar."
+    def _build_tab_versus(self) -> None:
+        tab = tk.Frame(self.hub_body, bg=BG_MAIN)
+        self.hub_tabs["versus"] = tab
+        tab.columnconfigure(0, weight=1, uniform="vcol")
+        tab.columnconfigure(1, weight=1, uniform="vcol")
+        tab.rowconfigure(0, weight=1)
+        tab.rowconfigure(1, weight=1)
+
+        c_2p = self._make_home_card(tab, 0, 0, "2 Players (Pass & Play)", "Local over-the-board match with full Chess.com rules & live eval bar.")
+        ttk.Checkbutton(c_2p, text="Lock Board Orientation", variable=self.lock_board_var).pack(anchor="w", pady=3)
+        ttk.Checkbutton(c_2p, text="Auto-Flip Each Turn (when unlocked)", variable=self.auto_flip_2p_var).pack(anchor="w", pady=3)
+        ttk.Button(c_2p, text="Start 2-Player Match", style="Green.TButton", command=lambda: self.launch_mode("2p")).pack(side=tk.BOTTOM, fill=tk.X, pady=(8, 0))
+
+        c_an = self._make_home_card(tab, 0, 1, "Analysis & Why / Memory", "Inspect moves with live multi-PV engine eval, best arrow & historical position retrieval.")
+        ttk.Checkbutton(c_an, text="Show All Cell Labels (a1–h8)", variable=self.show_all_coords_var).pack(anchor="w", pady=3)
+        ttk.Checkbutton(c_an, text="Show Move & Custom Arrows", variable=self.show_arrows_var).pack(anchor="w", pady=3)
+        ttk.Button(c_an, text="Open Analysis Board", style="Green.TButton", command=lambda: self.launch_mode("analysis")).pack(side=tk.BOTTOM, fill=tk.X, pady=(8, 0))
+
+        c_ed = self._make_home_card(tab, 1, 0, "Board Editor (Set Pieces)", "Place/remove pieces freely, set turn & castling rights, then test vs Bot or Analysis.")
+        tk.Label(c_ed, text="Supports custom endgames, puzzles, and FEN import/export.", bg=BG_CARD, fg=FG_MUTED, font=("Segoe UI", 9), anchor="w").pack(anchor="w", pady=4)
+        ttk.Button(c_ed, text="Open Board Editor", style="Green.TButton", command=lambda: self.launch_mode("editor")).pack(side=tk.BOTTOM, fill=tk.X, pady=(8, 0))
+
+        c_tip = self._make_home_card(tab, 1, 1, "Board Controls Guide", "Quick mouse shortcuts on any board view.")
+        for tip in [
+            "• Left-click or drag piece to move",
+            "• Right-drag between squares to draw custom arrows",
+            "• Right-click a single square to highlight circle",
+            "• Click 'Why / Memory' inside Analysis/Game for historical matches",
+        ]:
+            tk.Label(c_tip, text=tip, bg=BG_CARD, fg=FG_MUTED, font=("Segoe UI", 9), anchor="w").pack(anchor="w", pady=2)
+
+    def _build_tab_profile(self) -> None:
+        tab = tk.Frame(self.hub_body, bg=BG_MAIN)
+        self.hub_tabs["profile"] = tab
+
+        card = self._make_section_card(
+            tab,
+            "Isolated Profiles, Consent & Safe Evolution",
+            "Switch isolated player profiles, enforce explicit consent, check drift & shadow gates before promotion, or roll back."
         )
-        r_2p1 = tk.Frame(c2, bg=BG_CARD)
-        r_2p1.pack(fill=tk.X, pady=4)
-        ttk.Checkbutton(r_2p1, text="Lock Board Side", variable=self.lock_board_var).pack(side=tk.LEFT)
-        make_info_badge(r_2p1, "Prevents the board from rotating automatically or accidentally.").pack(side=tk.RIGHT)
+        card.pack(fill=tk.BOTH, expand=True)
 
-        r_2p2 = tk.Frame(c2, bg=BG_CARD)
-        r_2p2.pack(fill=tk.X, pady=2)
-        ttk.Checkbutton(r_2p2, text="Auto-Flip Each Turn (when unlocked)", variable=self.auto_flip_2p_var).pack(side=tk.LEFT)
-        make_info_badge(r_2p2, "Automatically rotates the board to face whoever's turn it is (requires Lock Board OFF).").pack(side=tk.RIGHT)
+        pbar = tk.Frame(card, bg=BG_PANEL, padx=10, pady=8, highlightthickness=1, highlightbackground=BORDER_SUBTLE)
+        pbar.pack(fill=tk.X, pady=(0, 8))
+        tk.Label(pbar, text="Active Profile:", bg=BG_PANEL, fg=FG_MUTED, font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT)
+        self.tab_prof_var = tk.StringVar(value=self.active_profile_id)
+        self.tab_prof_combo = ttk.Combobox(pbar, textvariable=self.tab_prof_var, state="readonly", width=22)
+        self.tab_prof_combo.pack(side=tk.LEFT, padx=8)
+        ttk.Button(pbar, text="Switch", style="Green.TButton", command=self._tab_switch_profile).pack(side=tk.LEFT, padx=4)
+        ttk.Button(pbar, text="Open Full Lifecycle Window", command=self._open_profile_tools_dialog).pack(side=tk.RIGHT)
 
-        ttk.Button(c2, text="Start 2-Player Match", style="Green.TButton", command=lambda: self.launch_mode("2p")).pack(side=tk.BOTTOM, fill=tk.X, pady=(8, 0))
-
-        # Card 3: Analysis Board
-        c3 = self._make_home_card(
-            grid, 1, 0,
-            "Analysis Board",
-            "Analyze any position or game freely with live engine evaluation bar, best-move arrow, move tree navigation, and right-drag arrows."
+        self.tab_profile_log = tk.Text(
+            card, bg=BG_INPUT, fg=FG_TEXT, font=("Consolas", 9),
+            wrap=tk.WORD, padx=10, pady=8, relief=tk.FLAT, state=tk.DISABLED
         )
-        r_an1 = tk.Frame(c3, bg=BG_CARD)
-        r_an1.pack(fill=tk.X, pady=4)
-        ttk.Checkbutton(r_an1, text="Show All Cell Labels (a1–h8)", variable=self.show_all_coords_var).pack(side=tk.LEFT)
-        make_info_badge(r_an1, "Labels every square (e4, e5, c6...) directly on the board.").pack(side=tk.RIGHT)
+        self.tab_profile_log.pack(fill=tk.BOTH, expand=True, pady=6)
 
-        r_an2 = tk.Frame(c3, bg=BG_CARD)
-        r_an2.pack(fill=tk.X, pady=2)
-        ttk.Checkbutton(r_an2, text="Show Move & Custom Arrows", variable=self.show_arrows_var).pack(side=tk.LEFT)
-        make_info_badge(r_an2, "Shows last-move arrow, best-move arrow, and right-drag custom arrows.").pack(side=tk.RIGHT)
+    def _refresh_profile_tab(self) -> None:
+        if not hasattr(self, "tab_prof_combo"):
+            return
+        profs = self.profile_manager.list_profiles()
+        self.tab_prof_combo["values"] = [p["profile_id"] for p in profs]
+        self.tab_prof_var.set(self.active_profile_id)
 
-        ttk.Button(c3, text="Open Analysis Board", style="Green.TButton", command=lambda: self.launch_mode("analysis")).pack(side=tk.BOTTOM, fill=tk.X, pady=(8, 0))
+        pths = self._profile_paths()
+        hist = list_profile_history(pths["history"])
+        cur = self._active_style_dict()
+        lines = [
+            f"Active Profile ID : {self.active_profile_id}",
+            f"Display Name      : {cur.get('player_name', self.profile_name)}",
+            f"Schema Version    : v{cur.get('schema_version', 1)}",
+            f"Historical Games  : {self.db.games_analyzed:,}",
+            f"Local SHECC Games : {self.db.local_games_analyzed:,}",
+            f"Snapshots Logged  : {len(hist)}",
+            "",
+            "Registered Profiles:",
+        ]
+        for p in profs:
+            lines.append(f"  • {p['profile_id']} ({p.get('display_name')}) | consent={p.get('consent_granted')} | targets={', '.join(p.get('targets', []))}")
+        if hist:
+            lines.append("")
+            lines.append("Recent Change History:")
+            for h in hist[:5]:
+                lines.append(f"  - {h['timestamp_utc']} | {h['reason']} | games={h['games_analyzed']}")
 
-        # Card 4: Board Editor
-        c4 = self._make_home_card(
-            grid, 1, 1,
-            "Board Editor (Set Pieces)",
-            "Place or remove White and Black pieces on any square, set turn & castling rights, then jump directly into Play vs Bot, 2P, or Analysis."
+        self.tab_profile_log.config(state=tk.NORMAL)
+        self.tab_profile_log.delete("1.0", tk.END)
+        self.tab_profile_log.insert("1.0", "\n".join(lines))
+        self.tab_profile_log.config(state=tk.DISABLED)
+
+    def _tab_switch_profile(self) -> None:
+        pid = self.tab_prof_var.get().strip()
+        if not pid:
+            return
+        try:
+            self._switch_active_profile(pid)
+            self._refresh_profile_tab()
+        except Exception as e:
+            messagebox.showerror("Switch Profile Error", str(e), parent=self.root)
+
+    def _build_tab_stats(self) -> None:
+        tab = tk.Frame(self.hub_body, bg=BG_MAIN)
+        self.hub_tabs["stats"] = tab
+
+        card = self._make_section_card(
+            tab,
+            "Player DNA, Confidence & Held-Out Benchmark",
+            "All style metrics show underlying sample counts and confidence tiers. Imitation and strength remain strictly separated."
         )
-        tk.Label(
-            c4, text="Supports custom endgames, puzzles, and FEN import/export.",
-            bg=BG_CARD, fg=FG_MUTED, font=("Segoe UI", 9), anchor="w", justify=tk.LEFT, wraplength=380
-        ).pack(fill=tk.X, pady=6)
-        ttk.Button(c4, text="Open Board Editor", style="Green.TButton", command=lambda: self.launch_mode("editor")).pack(side=tk.BOTTOM, fill=tk.X, pady=(8, 0))
+        card.pack(fill=tk.BOTH, expand=True)
+        self.tab_stats_text = tk.Text(
+            card, bg=BG_INPUT, fg=FG_TEXT, font=("Consolas", 9),
+            wrap=tk.WORD, padx=12, pady=10, relief=tk.FLAT, state=tk.DISABLED
+        )
+        self.tab_stats_text.pack(fill=tk.BOTH, expand=True)
 
-        self._update_home_stats()
+    def _refresh_stats_tab(self) -> None:
+        if not hasattr(self, "tab_stats_text"):
+            return
+        style = self._active_style_dict()
+        tc = style.get("traits_confidence", {})
+        clk = style.get("clock_summary", {})
+        lines = [
+            f"PLAYER DNA — {style.get('player_name', 'ptm')} (v{style.get('schema_version', 1)})",
+            f"  Historical Games : {self.db.games_analyzed:,}   |   Local Matches: {self.db.local_games_analyzed:,}",
+            f"  Est. Rating      : ~{style.get('avg_rating')}   |   Temp: {style.get('temperature')}   |   Depth Cap: {style.get('search_depth_cap')}",
+            "",
+            "Trait Confidence Breakdown:",
+        ]
+        for tname in ("aggression", "trade_bias", "castling_bonus", "minor_piece_bias", "rating_estimate", "low_time_capture_rate"):
+            tinfo = tc.get(tname)
+            if isinstance(tinfo, dict):
+                lines.append(f"  {tname:<24}: {str(tinfo.get('value')):<8} | samples={tinfo.get('sample_count', 0):<6} | conf={tinfo.get('confidence_level')}")
+        if clk:
+            lines.append("")
+            lines.append(f"Clock Data Summary: normal={clk.get('normal_moves', 0):,}, low_time(<30s)={clk.get('low_time_moves', 0):,}, scramble(<10s)={clk.get('scramble_moves', 0):,}")
+
+        rep_p = _resolve_data_file("reports/phase4_context.json")
+        if rep_p.exists():
+            try:
+                rep = json.loads(rep_p.read_text(encoding="utf-8"))
+                lines.append("")
+                lines.append(f"Latest Held-Out Benchmark ({rep_p.name}, {rep['dataset']['total_unique_games']:,} games):")
+                for sp_name, sp_data in rep.get("splits", {}).items():
+                    ib = sp_data.get("imitation_baselines", {})
+                    fp_ov = ib.get("feature_policy", {}).get("overall", {})
+                    ctx_ov = ib.get("context_policy", {}).get("overall", {})
+                    lines.append(
+                        f"  [{sp_name:<6}] base top1={fp_ov.get('top1_accuracy')} (logloss={fp_ov.get('log_loss')})  ->  "
+                        f"context top1={ctx_ov.get('top1_accuracy')} (logloss={ctx_ov.get('log_loss')})"
+                    )
+            except Exception:
+                pass
+
+        self.tab_stats_text.config(state=tk.NORMAL)
+        self.tab_stats_text.delete("1.0", tk.END)
+        self.tab_stats_text.insert("1.0", "\n".join(lines))
+        self.tab_stats_text.config(state=tk.DISABLED)
+
+    def _build_tab_settings(self) -> None:
+        tab = tk.Frame(self.hub_body, bg=BG_MAIN)
+        self.hub_tabs["settings"] = tab
+
+        c_ui = self._make_section_card(tab, "Board Appearance & Overlays", "Customize board palette, labels, arrows, and live evaluation.")
+        c_ui.pack(fill=tk.X, pady=(0, 10))
+        r_th = tk.Frame(c_ui, bg=BG_CARD)
+        r_th.pack(fill=tk.X, pady=4)
+        tk.Label(r_th, text="Board Theme:", bg=BG_CARD, fg=FG_MUTED, font=("Segoe UI", 10, "bold"), width=16, anchor="w").pack(side=tk.LEFT)
+        ttk.OptionMenu(r_th, self.theme_var, self.theme_var.get(), *BOARD_THEMES.keys(), command=lambda _: self._redraw_board()).pack(side=tk.LEFT, padx=6)
+        ttk.Checkbutton(c_ui, text="Show All Cell Labels (a1–h8)", variable=self.show_all_coords_var).pack(anchor="w", pady=3)
+        ttk.Checkbutton(c_ui, text="Show Move & Custom Arrows", variable=self.show_arrows_var).pack(anchor="w", pady=3)
+        ttk.Checkbutton(c_ui, text="Enable Live Engine Evaluation Bar", variable=self.live_eval_var).pack(anchor="w", pady=3)
+
+        c_sync = self._make_section_card(tab, "Chess.com Sync & Data Isolation", "Sync online archives without duplicates while keeping SHECC local matches separate by default.")
+        c_sync.pack(fill=tk.BOTH, expand=True)
+        self.home_accounts_lbl = tk.Label(c_sync, text="", bg=BG_CARD, fg=FG_MUTED, font=("Segoe UI", 9), anchor="w")
+        self.home_accounts_lbl.pack(fill=tk.X, pady=(0, 6))
+        ttk.Checkbutton(
+            c_sync, text="Include Local SHECC Games in Clone Profile",
+            variable=self.include_local_in_profile_var, command=self._on_toggle_include_local
+        ).pack(anchor="w", pady=4)
+        s_btns = tk.Frame(c_sync, bg=BG_CARD)
+        s_btns.pack(fill=tk.X, pady=(8, 0))
+        ttk.Button(s_btns, text="Sync Chess.com Now", style="Green.TButton", command=self._sync_chesscom_clicked).pack(side=tk.LEFT, padx=(0, 8))
+        ttk.Button(s_btns, text="Edit Synced Accounts", command=self._edit_sync_accounts).pack(side=tk.LEFT)
 
     def _make_home_card(self, parent: tk.Widget, row: int, col: int, title: str, desc: str) -> tk.Frame:
         pad_x = (0, 7) if col == 0 else (7, 0)
         pad_y = (0, 7) if row == 0 else (7, 0)
-        card = tk.Frame(parent, bg=BG_CARD, padx=16, pady=14)
+        card = tk.Frame(
+            parent, bg=BG_CARD, padx=16, pady=14,
+            highlightthickness=1, highlightbackground=BORDER_SUBTLE
+        )
         card.grid(row=row, column=col, sticky="nsew", padx=pad_x, pady=pad_y)
 
         hdr = tk.Frame(card, bg=BG_CARD)
         hdr.pack(fill=tk.X)
-        tk.Label(hdr, text=title, bg=BG_CARD, fg=FG_TEXT, font=("Segoe UI", 13, "bold")).pack(side=tk.LEFT)
+        tk.Label(hdr, text=title, bg=BG_CARD, fg=FG_TEXT, font=("Segoe UI", 12, "bold")).pack(side=tk.LEFT)
         make_info_badge(hdr, desc).pack(side=tk.RIGHT)
 
         tk.Label(
             card, text=desc, bg=BG_CARD, fg=FG_MUTED, font=("Segoe UI", 9),
-            anchor="w", justify=tk.LEFT, wraplength=390
+            anchor="w", justify=tk.LEFT, wraplength=340
         ).pack(fill=tk.X, pady=(4, 8))
         return card
 
     def _update_home_stats(self) -> None:
+        if hasattr(self, "nav_profile_badge"):
+            self.nav_profile_badge.config(text=f"Profile: {self.profile_name} ({self.games_count:,}g)")
         if hasattr(self, "home_stats_lbl"):
             self.home_stats_lbl.config(
                 text=(
-                    f"Bot: {self.profile_name}   •   Est. Rating: ~{self.profile_rating}   •   "
-                    f"Games in DB: {self.games_count:,}   •   Opening Book: {self.book_positions:,} positions   •   "
-                    f"Aggression: {self.aggression:.2f}x"
+                    f"Twin: {self.profile_name}   •   Est. Rating: ~{self.profile_rating}   •   "
+                    f"Historical DB: {self.db.games_analyzed:,}   •   Local SHECC: {self.db.local_games_analyzed:,}   •   "
+                    f"Book: {self.book_positions:,} pos   •   Aggression: {self.aggression:.2f}x"
                 )
             )
         if hasattr(self, "home_accounts_lbl"):
             self.home_accounts_lbl.config(text=f"Tracked Chess.com accounts: {', '.join(self.db.sync_accounts)}")
         if hasattr(self, "header_label"):
             self.header_label.config(text=f"{self.profile_name} ({self.games_count}g)")
+        if getattr(self, "active_hub_tab", "") == "profile":
+            self._refresh_profile_tab()
+        elif getattr(self, "active_hub_tab", "") == "stats":
+            self._refresh_stats_tab()
 
     def _build_game_screen(self) -> None:
         self.game_frame = tk.Frame(self.root, bg=BG_MAIN)
@@ -573,7 +878,7 @@ class ChessCloneApp:
         eval_col.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 12), pady=36)
         self.eval_label = tk.Label(eval_col, text="0.0", bg=BG_MAIN, fg=FG_TEXT, font=("Segoe UI", 9, "bold"), width=5)
         self.eval_label.pack(side=tk.TOP, pady=(0, 4))
-        self.eval_canvas = tk.Canvas(eval_col, width=24, bg="#403d39", highlightthickness=1, highlightbackground="#1b1a18")
+        self.eval_canvas = tk.Canvas(eval_col, width=24, bg="#1e293b", highlightthickness=1, highlightbackground=BORDER_SUBTLE)
         self.eval_canvas.pack(side=tk.TOP, fill=tk.Y, expand=True)
 
         # Center: Player Bars + Chessboard
@@ -582,11 +887,11 @@ class ChessCloneApp:
 
         self.top_bar = tk.Frame(board_col, bg=BG_PANEL, padx=10, pady=6)
         self.top_bar.pack(fill=tk.X, pady=(0, 6))
-        self.top_dot = tk.Label(self.top_bar, text="●", bg=BG_PANEL, fg="#55524d", font=("Segoe UI", 10))
+        self.top_dot = tk.Label(self.top_bar, text="●", bg=BG_PANEL, fg="#475569", font=("Segoe UI", 10))
         self.top_dot.pack(side=tk.LEFT, padx=(0, 6))
         self.top_name_lbl = tk.Label(self.top_bar, text="Opponent", bg=BG_PANEL, fg=FG_TEXT, font=("Segoe UI", 10, "bold"))
         self.top_name_lbl.pack(side=tk.LEFT)
-        self.top_cap_lbl = tk.Label(self.top_bar, text="", bg=BG_PANEL, fg="#d0ccc4", font=("Segoe UI Symbol", 11))
+        self.top_cap_lbl = tk.Label(self.top_bar, text="", bg=BG_PANEL, fg="#cbd5e1", font=("Segoe UI Symbol", 11))
         self.top_cap_lbl.pack(side=tk.RIGHT)
 
         self.canvas = tk.Canvas(board_col, width=580, height=580, bg=BG_MAIN, highlightthickness=0)
@@ -604,7 +909,7 @@ class ChessCloneApp:
         self.bottom_dot.pack(side=tk.LEFT, padx=(0, 6))
         self.bottom_name_lbl = tk.Label(self.bottom_bar, text="You", bg=BG_PANEL, fg=FG_TEXT, font=("Segoe UI", 10, "bold"))
         self.bottom_name_lbl.pack(side=tk.LEFT)
-        self.bottom_cap_lbl = tk.Label(self.bottom_bar, text="", bg=BG_PANEL, fg="#d0ccc4", font=("Segoe UI Symbol", 11))
+        self.bottom_cap_lbl = tk.Label(self.bottom_bar, text="", bg=BG_PANEL, fg="#cbd5e1", font=("Segoe UI Symbol", 11))
         self.bottom_cap_lbl.pack(side=tk.RIGHT)
 
         # Right Sidebar (Spacious, clean cards — zero clipping)
@@ -632,8 +937,16 @@ class ChessCloneApp:
 
         # Context sub-row
         self.bot_opts = tk.Frame(self.settings_card, bg=BG_CARD)
-        ttk.Checkbutton(self.bot_opts, text="Clone Style & Book", variable=self.bot_style_var, command=self._apply_engine_style_options).pack(side=tk.LEFT)
-        make_info_badge(self.bot_opts, "ON: Uses your opening book & style. OFF: Full strength.").pack(side=tk.LEFT, padx=2)
+        r_bm = tk.Frame(self.bot_opts, bg=BG_CARD)
+        r_bm.pack(fill=tk.X)
+        ttk.Radiobutton(r_bm, text="Clone", variable=self.bot_play_mode_var, value="clone", command=self._on_bot_mode_selected).pack(side=tk.LEFT, padx=(0, 4))
+        ttk.Radiobutton(r_bm, text="Stronger Self", variable=self.bot_play_mode_var, value="stronger_self", command=self._on_bot_mode_selected).pack(side=tk.LEFT, padx=4)
+        ttk.Radiobutton(r_bm, text="Engine", variable=self.bot_play_mode_var, value="engine", command=self._on_bot_mode_selected).pack(side=tk.LEFT, padx=4)
+        make_info_badge(r_bm, "Switch live between Clone, Stronger Self, and pure Engine.").pack(side=tk.RIGHT)
+        r_bm_err = tk.Frame(self.bot_opts, bg=BG_CARD)
+        r_bm_err.pack(fill=tk.X, pady=(2, 0))
+        ttk.Checkbutton(r_bm_err, text="Imitate Mistakes", variable=self.imitate_mistakes_var, command=self._apply_engine_style_options).pack(side=tk.LEFT)
+        make_info_badge(r_bm_err, "Uncheck to suppress avoidable blunders (>=150 cp) while keeping your style.").pack(side=tk.RIGHT)
 
         self.two_p_opts = tk.Frame(self.settings_card, bg=BG_CARD)
         self.auto_flip_chk = ttk.Checkbutton(self.two_p_opts, text="Auto-Flip Each Turn", variable=self.auto_flip_2p_var)
@@ -662,12 +975,12 @@ class ChessCloneApp:
                     rb = tk.Radiobutton(
                         palette_grid, image=ico, variable=self.editor_piece_var, value=code,
                         indicatoron=False, width=34, height=34,
-                        bg="#3a3834", selectcolor=ACCENT, relief=tk.FLAT, bd=1
+                        bg="#243042", selectcolor=ACCENT, relief=tk.FLAT, bd=1
                     )
                 else:
                     rb = tk.Radiobutton(
                         palette_grid, text=code, variable=self.editor_piece_var, value=code,
-                        indicatoron=False, width=3, bg="#3a3834", fg=FG_TEXT, selectcolor=ACCENT
+                        indicatoron=False, width=3, bg="#243042", fg=FG_TEXT, selectcolor=ACCENT
                     )
                 rb.grid(row=r_idx, column=c_idx, padx=2, pady=2)
 
@@ -694,14 +1007,18 @@ class ChessCloneApp:
         ttk.Button(ed_btns, text="Bot", command=lambda: self._finish_editor("bot")).pack(side=tk.LEFT, expand=True, fill=tk.X, padx=2)
         ttk.Button(ed_btns, text="2P", command=lambda: self._finish_editor("2p")).pack(side=tk.LEFT, expand=True, fill=tk.X, padx=(2, 0))
 
-        # Card 3: Engine Eval Summary
+        # Card 3: Engine Eval Summary + Explainability Trigger
         eval_card = tk.Frame(panel, bg=BG_CARD, padx=12, pady=8)
         eval_card.pack(fill=tk.X, padx=10, pady=(0, 8))
+        eval_row = tk.Frame(eval_card, bg=BG_CARD)
+        eval_row.pack(fill=tk.X)
         self.engine_info_label = tk.Label(
-            eval_card, text="Eval: 0.0", bg=BG_CARD, fg=FG_TEXT,
-            font=("Consolas", 9), anchor="w", justify=tk.LEFT, wraplength=330
+            eval_row, text="Eval: 0.0", bg=BG_CARD, fg=FG_TEXT,
+            font=("Consolas", 9), anchor="w", justify=tk.LEFT, wraplength=220
         )
-        self.engine_info_label.pack(fill=tk.X)
+        self.engine_info_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self.explain_btn = ttk.Button(eval_row, text="Why / Memory", command=self._explain_current_position)
+        self.explain_btn.pack(side=tk.RIGHT, padx=(6, 0))
 
         # Card 4: Move List
         hist_card = tk.Frame(panel, bg=BG_CARD, padx=12, pady=8)
@@ -735,7 +1052,7 @@ class ChessCloneApp:
 
         # Status Bar
         self.status_label = tk.Label(
-            panel, text="White to move", bg="#1b1a18", fg=ACCENT,
+            panel, text="White to move", bg=BG_INPUT, fg=ACCENT_BLUE,
             font=("Segoe UI", 9, "bold"), anchor="w", padx=12, pady=8
         )
         self.status_label.pack(fill=tk.X, side=tk.BOTTOM)
@@ -820,15 +1137,39 @@ class ChessCloneApp:
             self.engine_info_label.config(text=f"Engine error: {e}")
             self.engine = None
 
+    def _on_bot_mode_selected(self) -> None:
+        pm = self.bot_play_mode_var.get()
+        if pm == "stronger_self":
+            self.imitate_mistakes_var.set(False)
+        elif pm == "clone":
+            self.imitate_mistakes_var.set(True)
+        self._apply_engine_style_options()
+
+    def _effective_bot_params(self) -> tuple[str, int, bool]:
+        pm = self.bot_play_mode_var.get()
+        if not self.bot_style_var.get():
+            pm = "engine"
+        elif pm == "clone" and not self.imitate_mistakes_var.get():
+            pm = "stronger_self"
+        use_book = (pm != "engine") and (self.mode_var.get() == "bot")
+        strength = max(0, min(100, int(self.clone_strength_var.get())))
+        return pm, strength, use_book
+
     def _apply_engine_style_options(self) -> None:
         if not self.engine:
             return
-        use_style = self.bot_style_var.get() and (self.mode_var.get() == "bot")
+        pm, strength, use_book = self._effective_bot_params()
+        temp_val = int(round(self.profile_temp)) if use_book else 0
+        if pm == "stronger_self" or (use_book and not self.imitate_mistakes_var.get()):
+            temp_val = min(temp_val, 25)
         try:
             with self.engine_lock:
                 self.engine.configure({
-                    "UseBook": use_style,
-                    "Temperature": int(round(self.profile_temp)) if use_style else 0,
+                    "PlayMode": pm,
+                    "CloneStrength": strength,
+                    "UseBook": use_book,
+                    "Deterministic": False,
+                    "Temperature": temp_val,
                 })
         except Exception:
             pass
@@ -931,8 +1272,8 @@ class ChessCloneApp:
 
         turn_white = (self.board.turn == chess.WHITE)
         top_active = (turn_white == top_is_white)
-        self.top_dot.config(fg=ACCENT if top_active else "#55524d")
-        self.bottom_dot.config(fg=ACCENT if not top_active else "#55524d")
+        self.top_dot.config(fg=ACCENT_BLUE if top_active else "#475569")
+        self.bottom_dot.config(fg=ACCENT_BLUE if not top_active else "#475569")
 
     def _draw_arrow(self, f_sq: int, t_sq: int, ox: float, oy: float, sq_size: float, color: str, width_ratio: float) -> None:
         fx, fy = self._sq_to_xy(f_sq, ox, oy, sq_size)
@@ -955,14 +1296,14 @@ class ChessCloneApp:
     def _redraw_board(self) -> None:
         self.canvas.delete("all")
         ox, oy, sq_size = self._board_metrics()
-        theme = BOARD_THEMES.get(self.theme_var.get(), BOARD_THEMES["Green"])
+        theme = BOARD_THEMES.get(self.theme_var.get(), BOARD_THEMES["Midnight"])
 
         last_move = self.moves[self.view_index - 1] if (0 < self.view_index <= len(self.moves)) else None
         in_check_sq = self.board.king(self.board.turn) if (not self.editor_active_var.get() and self.board.is_check()) else None
 
         self.canvas.create_rectangle(
             ox - 2, oy - 2, ox + sq_size * 8 + 2, oy + sq_size * 8 + 2,
-            fill="#1b1a18", outline=""
+            fill=BORDER_SUBTLE, outline=""
         )
 
         for sq in chess.SQUARES:
@@ -1054,8 +1395,8 @@ class ChessCloneApp:
         clamped = max(-1000, min(1000, self.eval_cp))
         white_frac = 0.5 + (clamped / 2200.0)
         white_h = h * white_frac
-        self.eval_canvas.create_rectangle(0, 0, w, h - white_h, fill="#403d39", outline="")
-        self.eval_canvas.create_rectangle(0, h - white_h, w, h, fill="#ffffff", outline="")
+        self.eval_canvas.create_rectangle(0, 0, w, h - white_h, fill="#1e293b", outline="")
+        self.eval_canvas.create_rectangle(0, h - white_h, w, h, fill="#f1f5f9", outline="")
         self.eval_label.config(text=self.eval_text)
 
     # ---------------- Mouse Interaction ----------------
@@ -1177,9 +1518,9 @@ class ChessCloneApp:
             ico = self.assets.get(sym, 48)
             if ico is not None:
                 self._promo_icons.append(ico)
-                btn = tk.Button(row, image=ico, bg="#3a3834", activebackground=ACCENT, relief=tk.FLAT, command=lambda p=pt: (choice.set(p), dlg.destroy()))
+                btn = tk.Button(row, image=ico, bg="#243042", activebackground=ACCENT, relief=tk.FLAT, command=lambda p=pt: (choice.set(p), dlg.destroy()))
             else:
-                btn = tk.Button(row, text=sym, font=("Segoe UI", 16, "bold"), width=3, bg="#3a3834", fg=FG_TEXT, command=lambda p=pt: (choice.set(p), dlg.destroy()))
+                btn = tk.Button(row, text=sym, font=("Segoe UI", 16, "bold"), width=3, bg="#243042", fg=FG_TEXT, command=lambda p=pt: (choice.set(p), dlg.destroy()))
             btn.pack(side=tk.LEFT, padx=4)
         self.root.wait_window(dlg)
         return choice.get()
@@ -1326,6 +1667,18 @@ class ChessCloneApp:
             game.headers["Black"] = "Player 2"
         return game
 
+    def _on_toggle_include_local(self) -> None:
+        inc = bool(self.include_local_in_profile_var.get())
+        pths = self._profile_paths()
+        with self.db_lock:
+            self.db.save(pths["db"])
+            entries, style = self.db.export_files(pths["book"], pths["style"], include_local=inc)
+            record_profile_snapshot(style, pths["history"], reason="toggle_include_local", book_entries=entries)
+        self._reload_engine_profile()
+        if hasattr(self, "home_status_lbl"):
+            state_txt = "included in" if inc else "separated from"
+            self.home_status_lbl.config(text=f"Local SHECC matches are now {state_txt} active profile.", fg=ACCENT_BLUE)
+
     def _auto_record_game_if_ready(self, force_even_short: bool = False) -> None:
         if self.current_game_saved or not self.moves:
             return
@@ -1335,28 +1688,29 @@ class ChessCloneApp:
 
         game = self._build_current_pgn_game()
         pgn_str = str(game)
+        pths = self._profile_paths()
 
-        PLAYED_PGN.parent.mkdir(parents=True, exist_ok=True)
-        with PLAYED_PGN.open("a", encoding="utf-8") as f:
+        pths["played_pgn"].parent.mkdir(parents=True, exist_ok=True)
+        with pths["played_pgn"].open("a", encoding="utf-8") as f:
             f.write(pgn_str + "\n\n")
 
-        # Only learn into the clone DB from standard-start Play vs Bot games (human moves only)
+        # Keep raw historical PGNs immutable; record local games in SHECC's separate local bucket
         if self.mode_var.get() != "bot" or self.initial_board.fen() != chess.STARTING_FEN:
             return
 
         h_col = chess.WHITE if self.human_color_var.get() == "white" else chess.BLACK
+        inc_local = bool(self.include_local_in_profile_var.get())
         with self.db_lock:
-            added = self.db.ingest_game(game, force_colors=[h_col])
+            added = self.db.ingest_game(game, force_colors=[h_col], source="shecc_local")
             if added:
-                with USER_PGN_PATH.open("a", encoding="utf-8") as f:
-                    f.write(pgn_str + "\n\n")
-                self.db.save(USER_DB_PATH)
-                self.db.export_files(USER_BOOK_TSV, USER_STYLE_JSON)
+                self.db.save(pths["db"])
+                if inc_local:
+                    self.db.export_files(pths["book"], pths["style"], include_local=True)
         if added:
             self._reload_engine_profile()
             if hasattr(self, "home_status_lbl"):
                 self.home_status_lbl.config(
-                    text=f"Auto-synced your local match into DB! ({self.games_count:,} games)",
+                    text=f"Saved local match to played_games.pgn (Local: {self.db.local_games_analyzed:,}, Historical: {self.db.games_analyzed:,})",
                     fg=ACCENT
                 )
 
@@ -1367,15 +1721,21 @@ class ChessCloneApp:
         if hasattr(self, "home_status_lbl"):
             self.home_status_lbl.config(text="Syncing new games from Chess.com...", fg=ACCENT_BLUE)
 
+        inc_local = bool(self.include_local_in_profile_var.get())
+        pths = self._profile_paths()
+
         def worker() -> None:
             try:
+                if getattr(self, "active_profile_id", "ptm") != "ptm":
+                    self.profile_manager.require_consent(self.active_profile_id)
                 with self.db_lock:
-                    added, total = self.db.sync_chesscom(append_pgn_path=USER_PGN_PATH, delay=0.05)
+                    added, total = self.db.sync_chesscom(append_pgn_path=pths["pgn"], delay=0.05)
                     if added > 0:
-                        self.db.save(USER_DB_PATH)
-                        self.db.export_files(USER_BOOK_TSV, USER_STYLE_JSON)
-                    elif not USER_DB_PATH.exists():
-                        self.db.save(USER_DB_PATH)
+                        self.db.save(pths["db"])
+                        entries, style = self.db.export_files(pths["book"], pths["style"], include_local=inc_local)
+                        record_profile_snapshot(style, pths["history"], reason="chesscom_sync", book_entries=entries)
+                    elif not pths["db"].exists():
+                        self.db.save(pths["db"])
                 err = None
             except Exception as e:
                 added, total, err = 0, self.games_count, str(e)
@@ -1464,7 +1824,7 @@ class ChessCloneApp:
         req = self.request_id
         board_copy = self.board.copy(stack=True)
         want_eval = self.live_eval_var.get()
-        use_style = self.bot_style_var.get()
+        pm, strength, use_book = self._effective_bot_params()
         self.bot_thinking = True
 
         def worker() -> None:
@@ -1473,12 +1833,20 @@ class ChessCloneApp:
             try:
                 with self.engine_lock:
                     if want_eval:
-                        self.engine.configure({"UseBook": False, "Temperature": 0})
-                        human_eval_info = self.engine.analyse(board_copy, chess.engine.Limit(depth=5))
                         self.engine.configure({
-                            "UseBook": use_style,
-                            "Temperature": int(round(self.profile_temp)) if use_style else 0,
+                            "PlayMode": "engine",
+                            "UseBook": False,
+                            "Deterministic": True,
+                            "Temperature": 0,
                         })
+                        human_eval_info = self.engine.analyse(board_copy, chess.engine.Limit(depth=5))
+                    self.engine.configure({
+                        "PlayMode": pm,
+                        "CloneStrength": strength,
+                        "UseBook": use_book,
+                        "Deterministic": False,
+                        "Temperature": int(round(self.profile_temp)) if use_book else 0,
+                    })
                     res = self.engine.play(board_copy, chess.engine.Limit(time=0.8))
                     mv = res.move
             except Exception:
@@ -1524,20 +1892,22 @@ class ChessCloneApp:
         req = self.request_id
         board_copy = self.board.copy(stack=True)
         is_analysis = (self.mode_var.get() == "analysis")
-        use_style = self.bot_style_var.get() and (self.mode_var.get() == "bot")
+        pm, strength, use_book = self._effective_bot_params()
         depth = 7 if is_analysis else 6
 
         def worker() -> None:
             info = None
             try:
                 with self.engine_lock:
-                    self.engine.configure({"UseBook": False, "Temperature": 0})
+                    self.engine.configure({"PlayMode": "engine", "UseBook": False, "Deterministic": True, "Temperature": 0})
                     info = self.engine.analyse(board_copy, chess.engine.Limit(depth=depth))
-                    if use_style:
-                        self.engine.configure({
-                            "UseBook": True,
-                            "Temperature": int(round(self.profile_temp)),
-                        })
+                    self.engine.configure({
+                        "PlayMode": pm,
+                        "CloneStrength": strength,
+                        "UseBook": use_book,
+                        "Deterministic": False,
+                        "Temperature": int(round(self.profile_temp)) if use_book else 0,
+                    })
             except Exception:
                 info = None
             self.ui_queue.put(lambda: self._on_live_eval_ready(req, board_copy, info, is_analysis))
@@ -1750,6 +2120,376 @@ class ChessCloneApp:
         self.best_move_arrow = None
         self._sync_board_to_view()
         self._after_position_changed()
+
+    # ---------------- Phase 5 & 6: Explainability, Memory & Profile Lifecycle ----------------
+    def _start_memory_index_loader(self) -> None:
+        pths = self._profile_paths()
+        pgn_src = pths["pgn"] if (pths["pgn"].exists() or self.active_profile_id != "ptm") else _resolve_data_file("data/my_games.pgn")
+        targets = list(self.db.targets)
+
+        def worker() -> None:
+            try:
+                idx = HistoricalMemoryIndex.from_pgn_path(pgn_src, targets=targets)
+                with self.memory_lock:
+                    self.memory_index = idx
+            except Exception:
+                pass
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _active_style_dict(self) -> dict:
+        inc = bool(self.include_local_in_profile_var.get())
+        sp = self._active_style_path()
+        if sp.exists():
+            try:
+                return json.loads(sp.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+        return self.db.build_style_dict(include_local=inc)
+
+    def _show_text_modal(self, title: str, body: str, width: int = 86, height: int = 24) -> None:
+        dlg = tk.Toplevel(self.root)
+        dlg.title(title)
+        dlg.configure(bg=BG_PANEL)
+        dlg.transient(self.root)
+        txt = tk.Text(
+            dlg, bg=BG_INPUT, fg=FG_TEXT, font=("Consolas", 9),
+            width=width, height=height, wrap=tk.WORD, padx=10, pady=8, relief=tk.FLAT
+        )
+        txt.pack(fill=tk.BOTH, expand=True, padx=12, pady=(12, 6))
+        txt.insert("1.0", body)
+        txt.config(state=tk.DISABLED)
+        ttk.Button(dlg, text="Close", style="Green.TButton", command=dlg.destroy).pack(pady=(0, 10))
+
+    def _explain_current_position(self) -> None:
+        if not list(self.board.legal_moves):
+            messagebox.showinfo("Explain Move", "No legal moves in this terminal position.", parent=self.root)
+            return
+        board_copy = self.board.copy(stack=False)
+        ply = len(self.moves[: self.view_index])
+        pm, strength, use_book = self._effective_bot_params()
+        imitate_err = bool(self.imitate_mistakes_var.get()) and (pm != "stronger_self")
+        style_dict = self._active_style_dict()
+        weights = style_dict.get("policy_weights", DEFAULT_POLICY_WEIGHTS_17)
+
+        if hasattr(self, "explain_btn"):
+            self.explain_btn.config(state=tk.DISABLED)
+        self.status_label.config(text="Building evidence-grounded explanation...", fg=ACCENT_BLUE)
+
+        def worker() -> None:
+            cp_by_uci: dict[str, float] = {}
+            if self.engine:
+                try:
+                    with self.engine_lock:
+                        cp_by_uci = get_engine_candidate_scores(board_copy, self.engine, depth=4, multipv=4)
+                        self.engine.configure({
+                            "PlayMode": pm,
+                            "CloneStrength": strength,
+                            "UseBook": use_book,
+                            "Deterministic": False,
+                            "Temperature": int(round(self.profile_temp)) if use_book else 0,
+                        })
+                except Exception:
+                    cp_by_uci = {}
+
+            with self.db_lock:
+                book_ref = dict(self.db.book_counts)
+            sel = PersonalityMoveSelector(weights, book_ref)
+            cfg = SelectorConfig(
+                mode=pm,
+                clone_strength=strength,
+                deterministic=True,
+                imitate_mistakes=imitate_err,
+            )
+            res = sel.score_moves(board_copy, ply, cfg, cp_by_uci=cp_by_uci)
+            with self.memory_lock:
+                mem_idx = self.memory_index
+            exp = explain_move_decision(
+                board_copy,
+                ply,
+                res,
+                style_profile=style_dict,
+                memory_index=mem_idx,
+                imitate_mistakes=imitate_err,
+            )
+            text = format_explanation_text(exp)
+            self.ui_queue.put(lambda: self._on_explain_ready(text))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_explain_ready(self, text: str) -> None:
+        if hasattr(self, "explain_btn"):
+            self.explain_btn.config(state=tk.NORMAL)
+        self.last_explanation_text = text
+        self._update_status()
+        if self.active_screen == "game":
+            self._show_text_modal("Move Explainability & Historical Memory", text)
+
+    def _open_profile_tools_dialog(self) -> None:
+        dlg = tk.Toplevel(self.root)
+        dlg.title("Profile Tools — Multi-Player, Drift, Shadow Eval & Rollback")
+        dlg.configure(bg=BG_PANEL)
+        dlg.transient(self.root)
+
+        hdr = tk.Frame(dlg, bg=BG_PANEL)
+        hdr.pack(fill=tk.X, padx=14, pady=(12, 4))
+        tk.Label(
+            hdr, text="SHECC Multi-Player Isolation, Evolution & Rollback",
+            bg=BG_PANEL, fg=ACCENT, font=("Segoe UI", 11, "bold")
+        ).pack(side=tk.LEFT)
+        self.active_prof_lbl = tk.Label(
+            hdr, text=f"Active: {self.active_profile_id}",
+            bg=BG_PANEL, fg=ACCENT_BLUE, font=("Segoe UI", 9, "bold")
+        )
+        self.active_prof_lbl.pack(side=tk.RIGHT)
+
+        prof_bar = tk.Frame(dlg, bg=BG_CARD, padx=10, pady=6)
+        prof_bar.pack(fill=tk.X, padx=14, pady=4)
+        tk.Label(prof_bar, text="Isolated Profile:", bg=BG_CARD, fg=FG_MUTED, font=("Segoe UI", 9)).pack(side=tk.LEFT)
+        selected_pid = tk.StringVar(value=self.active_profile_id)
+        prof_combo = ttk.Combobox(prof_bar, textvariable=selected_pid, state="readonly", width=22)
+        prof_combo.pack(side=tk.LEFT, padx=6)
+
+        def refresh_profile_list() -> None:
+            profs = self.profile_manager.list_profiles()
+            prof_combo["values"] = [p["profile_id"] for p in profs]
+            selected_pid.set(self.active_profile_id)
+            self.active_prof_lbl.config(text=f"Active: {self.active_profile_id}")
+
+        out_box = tk.Text(
+            dlg, bg=BG_INPUT, fg=FG_TEXT, font=("Consolas", 9),
+            width=88, height=18, wrap=tk.WORD, padx=10, pady=8, relief=tk.FLAT
+        )
+        out_box.pack(fill=tk.BOTH, expand=True, padx=14, pady=6)
+
+        def set_text(msg: str) -> None:
+            out_box.config(state=tk.NORMAL)
+            out_box.delete("1.0", tk.END)
+            out_box.insert("1.0", msg)
+            out_box.config(state=tk.DISABLED)
+
+        def show_history_diff() -> None:
+            pths = self._profile_paths()
+            hist = list_profile_history(pths["history"])
+            cur = self._active_style_dict()
+            lines: list[str] = [
+                f"Active Profile: {self.active_profile_id} ({cur.get('player_name', 'ptm')})",
+                f"Recorded Snapshots ({len(hist)} entries in {pths['history'].name}):",
+            ]
+            for h in hist[:10]:
+                lines.append(
+                    f"  - {h['timestamp_utc']} | {h['reason']} | games={h['games_analyzed']} "
+                    f"| agg={h.get('aggression')} | temp={h.get('temperature')}"
+                )
+            lines.append("")
+            if hist:
+                snap = load_snapshot_profile(pths["history"], hist[0]["snapshot_file"])
+                if snap:
+                    drift = detect_profile_drift(snap, cur)
+                    lines.append(drift["summary"])
+                    lines.append("")
+                    lines.append(format_profile_diff(compare_profiles(snap, cur)))
+            else:
+                hist_only = self.db.build_style_dict(include_local=False)
+                with_loc = self.db.build_style_dict(include_local=True)
+                drift = detect_profile_drift(hist_only, with_loc)
+                lines.append("Baseline vs Local-Included Drift Check: " + drift["summary"])
+                lines.append("")
+                lines.append(format_profile_diff(compare_profiles(hist_only, with_loc)))
+            set_text("\n".join(lines))
+
+        def do_switch_profile() -> None:
+            pid = selected_pid.get().strip()
+            if not pid:
+                return
+            try:
+                self._switch_active_profile(pid)
+                refresh_profile_list()
+                show_history_diff()
+            except Exception as e:
+                messagebox.showerror("Switch Profile Error", str(e), parent=dlg)
+
+        def do_create_profile() -> None:
+            cdlg = tk.Toplevel(dlg)
+            cdlg.title("New Consent-Based Isolated Profile")
+            cdlg.configure(bg=BG_PANEL)
+            cdlg.transient(dlg)
+            cdlg.grab_set()
+            pid_v = tk.StringVar()
+            disp_v = tk.StringVar()
+            targ_v = tk.StringVar()
+            consent_v = tk.BooleanVar(value=False)
+
+            for lbl, var in [
+                ("Profile ID (slug, e.g. friend_alex):", pid_v),
+                ("Display Name:", disp_v),
+                ("Chess.com / PGN Usernames (comma-sep):", targ_v),
+            ]:
+                tk.Label(cdlg, text=lbl, bg=BG_PANEL, fg=FG_TEXT, font=("Segoe UI", 9)).pack(anchor="w", padx=12, pady=(8, 2))
+                tk.Entry(cdlg, textvariable=var, bg=BG_INPUT, fg=FG_TEXT, insertbackground=FG_TEXT, width=42).pack(padx=12)
+
+            ttk.Checkbutton(
+                cdlg,
+                text="I confirm explicit permission/consent from this player to model their games.",
+                variable=consent_v,
+            ).pack(anchor="w", padx=12, pady=10)
+
+            def submit() -> None:
+                try:
+                    targets = [t.strip() for t in targ_v.get().split(",") if t.strip()]
+                    self.profile_manager.create_profile(
+                        profile_id=pid_v.get(),
+                        display_name=disp_v.get() or pid_v.get(),
+                        targets=targets,
+                        consent_granted=bool(consent_v.get()),
+                    )
+                    cdlg.destroy()
+                    self._switch_active_profile(pid_v.get().strip().lower())
+                    refresh_profile_list()
+                    show_history_diff()
+                except Exception as e:
+                    messagebox.showerror("Consent / Profile Error", str(e), parent=cdlg)
+
+            ttk.Button(cdlg, text="Create Isolated Profile", style="Green.TButton", command=submit).pack(pady=(0, 12))
+
+        def do_ingest_pgn_for_active() -> None:
+            pgn_file = filedialog.askopenfilename(
+                parent=dlg,
+                title=f"Import PGN into '{self.active_profile_id}'",
+                filetypes=[("PGN Files", "*.pgn")],
+            )
+            if not pgn_file:
+                return
+            try:
+                text = Path(pgn_file).read_text(encoding="utf-8", errors="ignore")
+                if self.active_profile_id == "ptm":
+                    pths = self._profile_paths()
+                    with self.db_lock:
+                        rep = self.db.ingest_pgn_with_report(text, source="historical")
+                        self.db.save(pths["db"])
+                        entries, style = self.db.export_files(pths["book"], pths["style"], include_local=bool(self.include_local_in_profile_var.get()))
+                        record_profile_snapshot(style, pths["history"], reason="manual_pgn_import", book_entries=entries)
+                    self._reload_engine_profile()
+                    set_text(f"Ingested {rep.newly_added} new games ({rep.duplicates_skipped} dupes skipped) into 'ptm'.")
+                else:
+                    res = self.profile_manager.ingest_pgn_for_profile(self.active_profile_id, text, source="historical")
+                    self.db = self._load_or_init_db()
+                    self._reload_engine_profile()
+                    set_text(f"Ingested +{res['report'].newly_added} games into isolated '{self.active_profile_id}' ({res['games_analyzed']} total).")
+            except Exception as e:
+                messagebox.showerror("PGN Import Error", str(e), parent=dlg)
+
+        def do_backup() -> None:
+            try:
+                pths = self._profile_paths()
+                if not pths["style"].exists() or not pths["book"].exists():
+                    with self.db_lock:
+                        self.db.export_files(pths["book"], pths["style"], include_local=bool(self.include_local_in_profile_var.get()))
+                b_path = self.profile_manager.backup_profile(self.active_profile_id)
+                set_text(f"Created isolated backup bundle for '{self.active_profile_id}':\n  {b_path}")
+            except Exception as e:
+                messagebox.showerror("Backup Error", str(e), parent=dlg)
+
+        def do_export() -> None:
+            out_file = filedialog.asksaveasfilename(
+                parent=dlg,
+                title="Export SHECC Profile Bundle",
+                defaultextension=".json",
+                filetypes=[("JSON Profile Bundle", "*.json")],
+                initialfile=f"{self.profile_name}_profile_bundle.json",
+            )
+            if not out_file:
+                return
+            try:
+                pths = self._profile_paths()
+                if not pths["style"].exists() or not pths["book"].exists():
+                    with self.db_lock:
+                        self.db.export_files(pths["book"], pths["style"], include_local=bool(self.include_local_in_profile_var.get()))
+                res = export_profile_bundle(pths["style"], pths["book"], Path(out_file), history_dir=pths["history"])
+                set_text(
+                    f"Exported validated bundle:\n  Path: {res['bundle_path']}\n"
+                    f"  Player: {res['player_name']}\n  Games: {res['games_analyzed']:,}\n"
+                    f"  Book Entries: {res['book_entries']:,}"
+                )
+            except Exception as e:
+                messagebox.showerror("Export Error", str(e), parent=dlg)
+
+        def do_import_shadow_promote() -> None:
+            in_file = filedialog.askopenfilename(
+                parent=dlg,
+                title="Import & Shadow-Evaluate Candidate Bundle",
+                filetypes=[("JSON Profile Bundle", "*.json")],
+            )
+            if not in_file:
+                return
+            try:
+                bundle = parse_and_validate_bundle(Path(in_file))
+                cur = self._active_style_dict()
+                pths = self._profile_paths()
+                shadow = shadow_evaluate_candidate(cur, bundle["style_profile"], block_on_high_drift=True)
+                diff_txt = format_profile_diff(compare_profiles(cur, bundle["style_profile"]))
+                summary = (
+                    f"Shadow Gate: {shadow['reason']}\n"
+                    f"Checks: {shadow['checks']}\n"
+                    f"{shadow['drift']['summary']}\n\n{diff_txt}"
+                )
+                set_text(summary)
+                book_txt = "\n".join(["# fen4\tuci_move\tcount", *bundle["opening_book_rows"]]) + "\n"
+                if shadow["approved"]:
+                    if messagebox.askyesno("Promote Approved Candidate?", summary + "\n\nPromote candidate and save rollback snapshot?", parent=dlg):
+                        promote_candidate_profile(bundle["style_profile"], book_txt, pths["style"], pths["book"], pths["history"], shadow_result=shadow)
+                        self._reload_engine_profile()
+                        show_history_diff()
+                else:
+                    if messagebox.askyesno("Shadow Gate Blocked Promotion", summary + "\n\nPromotion was blocked by shadow checks. Force promote anyway (not recommended)?", parent=dlg):
+                        promote_candidate_profile(bundle["style_profile"], book_txt, pths["style"], pths["book"], pths["history"], shadow_result=shadow, force=True)
+                        self._reload_engine_profile()
+                        show_history_diff()
+            except Exception as e:
+                messagebox.showerror("Import Error", str(e), parent=dlg)
+
+        def do_rollback() -> None:
+            pths = self._profile_paths()
+            try:
+                if messagebox.askyesno("Rollback Profile", f"Roll back '{self.active_profile_id}' to the previous pre-update snapshot?", parent=dlg):
+                    rb = rollback_profile(pths["style"], pths["history"])
+                    self._reload_engine_profile()
+                    set_text(f"Rolled back '{self.active_profile_id}' to snapshot:\n  {rb['rolled_back_to']} (games={rb['games_analyzed']:,})")
+            except Exception as e:
+                messagebox.showerror("Rollback Error", str(e), parent=dlg)
+
+        def do_delete_profile() -> None:
+            pid = selected_pid.get().strip()
+            if pid == "ptm":
+                messagebox.showinfo("Protected Profile", "Primary owner profile 'ptm' cannot be deleted.", parent=dlg)
+                return
+            confirm = simpledialog.askstring("Confirm Deletion", f"Type '{pid}' to permanently delete this isolated profile:", parent=dlg)
+            if not confirm:
+                return
+            try:
+                self.profile_manager.delete_profile(pid, confirm)
+                if self.active_profile_id == pid:
+                    self._switch_active_profile("ptm")
+                refresh_profile_list()
+                set_text(f"Deleted isolated profile '{pid}'.")
+            except Exception as e:
+                messagebox.showerror("Delete Error", str(e), parent=dlg)
+
+        ttk.Button(prof_bar, text="Switch", style="Green.TButton", command=do_switch_profile).pack(side=tk.LEFT, padx=3)
+        ttk.Button(prof_bar, text="New Player (Consent)", command=do_create_profile).pack(side=tk.LEFT, padx=3)
+        ttk.Button(prof_bar, text="Import PGN", command=do_ingest_pgn_for_active).pack(side=tk.LEFT, padx=3)
+        ttk.Button(prof_bar, text="Delete Profile", command=do_delete_profile).pack(side=tk.RIGHT, padx=3)
+
+        btn_row = tk.Frame(dlg, bg=BG_PANEL)
+        btn_row.pack(fill=tk.X, padx=14, pady=(0, 12))
+        ttk.Button(btn_row, text="History & Drift", command=show_history_diff).pack(side=tk.LEFT, padx=(0, 4))
+        ttk.Button(btn_row, text="Backup Now", command=do_backup).pack(side=tk.LEFT, padx=4)
+        ttk.Button(btn_row, text="Export Bundle", command=do_export).pack(side=tk.LEFT, padx=4)
+        ttk.Button(btn_row, text="Import + Shadow Gate", style="Green.TButton", command=do_import_shadow_promote).pack(side=tk.LEFT, padx=4)
+        ttk.Button(btn_row, text="Rollback", command=do_rollback).pack(side=tk.LEFT, padx=4)
+        ttk.Button(btn_row, text="Close", command=dlg.destroy).pack(side=tk.RIGHT)
+        refresh_profile_list()
+        show_history_diff()
 
 
 def main() -> None:

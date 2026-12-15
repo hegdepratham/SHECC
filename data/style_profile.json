@@ -1,13 +1,18 @@
 {
+  "schema_version": 2,
   "player_name": "ptm",
-  "games_analyzed": 2428,
-  "weighted_moves_analyzed": 141144,
+  "include_local_games": true,
+  "games_analyzed": 2429,
+  "historical_games": 2427,
+  "local_shecc_games": 2,
+  "raw_moves_analyzed": 69689,
+  "weighted_moves_analyzed": 141399,
   "avg_rating": 757.6,
   "estimated_acpl": 98.3,
   "aggression": 1.333,
-  "trade_bias": 2.53,
-  "knight_bias": 1.033,
-  "bishop_bias": 0.967,
+  "trade_bias": 2.43,
+  "knight_bias": 1.034,
+  "bishop_bias": 0.966,
   "castling_bonus": 1.077,
   "pawn_advance": 0.924,
   "temperature": 57.0,
@@ -17,14 +22,57 @@
   "weights": {
     "hegdeptm": 3,
     "hptm9": 3,
-    "yourancestor9th": 3,
     "payptm": 3,
-    "wemetbychance_hi": 1
+    "wemetbychance_hi": 1,
+    "yourancestor9th": 3
   },
   "stats": {
     "capture_rate": 0.24,
-    "check_rate": 0.106,
-    "castle_rate": 0.504,
-    "q_trade_rate": 0.487
+    "check_rate": 0.105,
+    "castle_rate": 0.505,
+    "q_trade_rate": 0.489
+  },
+  "traits_confidence": {
+    "aggression": {
+      "value": 1.333,
+      "sample_count": 69689,
+      "confidence": 1.0,
+      "confidence_level": "high"
+    },
+    "trade_bias": {
+      "value": 2.43,
+      "sample_count": 1806,
+      "confidence": 1.0,
+      "confidence_level": "high"
+    },
+    "castling_bonus": {
+      "value": 1.077,
+      "sample_count": 2481,
+      "confidence": 1.0,
+      "confidence_level": "high"
+    },
+    "minor_piece_bias": {
+      "value": 0.067,
+      "sample_count": 2559,
+      "confidence": 1.0,
+      "confidence_level": "high"
+    },
+    "rating_estimate": {
+      "value": 757.6,
+      "sample_count": 2477,
+      "confidence": 1.0,
+      "confidence_level": "high"
+    },
+    "low_time_capture_rate": {
+      "value": 0.212,
+      "sample_count": 3234,
+      "confidence": 1.0,
+      "confidence_level": "high"
+    }
+  },
+  "clock_summary": {
+    "normal_moves": 66224,
+    "low_time_moves": 1914,
+    "scramble_moves": 1320
   }
 }
