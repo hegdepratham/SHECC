@@ -195,18 +195,14 @@ class _AuthScreenState extends State<AuthScreen> {
                     children: [
                       ClipRRect(
                         borderRadius: BorderRadius.circular(12),
-                        child: Container(
-                          color: SheccColors.bgCard,
-                          padding: const EdgeInsets.all(8),
-                          child: Image.asset('assets/pieces/wN.png', width: 42, height: 42),
-                        ),
+                        child: Image.asset('assets/shecc_icon.png', width: 50, height: 50, fit: BoxFit.cover),
                       ),
                       const SizedBox(width: 12),
                       const Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('SHECC',
+                            Text('Shecc',
                                 style: TextStyle(
                                     fontSize: 26,
                                     fontWeight: FontWeight.w900,

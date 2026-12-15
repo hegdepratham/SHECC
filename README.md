@@ -37,8 +37,8 @@
 
 ## Quick Start
 
-### Option 1: Download Standalone `SHECC.exe` (Windows)
-Grab the latest `SHECC.exe` from the repository **Releases** page and double-click to play—no Python or compiler installation required.
+### Option 1: Download Standalone `Shecc.exe` (Windows)
+Grab the latest `Shecc.exe` from the repository **Releases** page and double-click to play—no Python or compiler installation required.
 
 ### Option 2: Run From Source (Windows / PowerShell)
 ```powershell
@@ -55,7 +55,7 @@ g++ -std=c++20 -O3 -march=native -Iengine/src engine/src/*.cpp -o chess_clone.ex
 python tools/chess_ui.py
 ```
 
-### Build Single-File `SHECC.exe`
+### Build Single-File `Shecc.exe`
 ```powershell
 pip install pyinstaller
 .\build_exe.bat
@@ -92,7 +92,7 @@ python tools/build_profile.py --pgn data/my_games.pgn --targets YourUsername1 Yo
 ├── assets/pieces/       # 12 RGBA piece sprites (wP..bK)
 ├── data/                # opening_book.tsv, style_profile.json, db_state.json.gz
 ├── CMakeLists.txt       # CMake build config for engine
-├── build_exe.bat        # One-click single-file SHECC.exe builder
+├── build_exe.bat        # One-click single-file Shecc.exe builder
 └── launch_ui.bat        # Launch SHECC from source
 ```
 

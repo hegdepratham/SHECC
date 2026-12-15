@@ -255,9 +255,16 @@ class PieceAssetManager:
 class ChessCloneApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
-        self.root.title("SHECC — Home, Play, 2P Board, Analysis & Editor")
+        self.root.title("Shecc — Home, Play, 2P Board, Analysis & Editor")
         self.root.configure(bg=BG_MAIN)
         self.root.minsize(1020, 720)
+        icon_p = BUNDLE_DIR / "assets" / "shecc_icon.png"
+        if icon_p.exists():
+            try:
+                self._win_icon = ImageTk.PhotoImage(Image.open(icon_p).resize((64, 64), Image.Resampling.LANCZOS))
+                self.root.iconphoto(True, self._win_icon)
+            except Exception:
+                pass
 
         self.assets = PieceAssetManager(PIECES_DIR)
         self.db_lock = threading.Lock()
@@ -478,13 +485,21 @@ class ChessCloneApp:
 
         brand = tk.Frame(nav_rail, bg=BG_PANEL, padx=16, pady=18)
         brand.pack(fill=tk.X)
-        hero_icon = self.assets.get("N", 38)
+        icon_p = BUNDLE_DIR / "assets" / "shecc_icon.png"
+        hero_icon = None
+        if icon_p.exists():
+            try:
+                hero_icon = ImageTk.PhotoImage(Image.open(icon_p).resize((42, 42), Image.Resampling.LANCZOS))
+            except Exception:
+                hero_icon = None
+        if hero_icon is None:
+            hero_icon = self.assets.get("N", 38)
         if hero_icon is not None:
             self._hero_icon = hero_icon
             tk.Label(brand, image=hero_icon, bg=BG_PANEL).pack(side=tk.LEFT, padx=(0, 10))
         b_col = tk.Frame(brand, bg=BG_PANEL)
         b_col.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        tk.Label(b_col, text="SHECC", bg=BG_PANEL, fg=ACCENT_BLUE, font=("Segoe UI", 18, "bold"), anchor="w").pack(anchor="w")
+        tk.Label(b_col, text="Shecc", bg=BG_PANEL, fg=ACCENT_BLUE, font=("Segoe UI", 18, "bold"), anchor="w").pack(anchor="w")
         tk.Label(b_col, text="Digital Chess Twin", bg=BG_PANEL, fg=FG_MUTED, font=("Segoe UI", 8, "bold"), anchor="w").pack(anchor="w")
 
         self.nav_profile_badge = tk.Label(

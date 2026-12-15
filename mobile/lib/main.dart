@@ -41,7 +41,7 @@ class _SheccAppState extends State<SheccApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'SHECC',
+      title: 'Shecc',
       debugShowCheckedModeBanner: false,
       theme: buildSheccTheme(),
       home: !_ready

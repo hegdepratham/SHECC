@@ -16,14 +16,21 @@ class SheccApiClient {
   static const String _kBaseUrlKey = 'shecc_base_url';
   static const String _kTokenKey = 'shecc_jwt_token';
 
+  static const String defaultProductionUrl = 'https://shecc-server.onrender.com';
+
   String baseUrl;
   String? token;
 
-  SheccApiClient({this.baseUrl = 'http://10.0.2.2:8000', this.token});
+  SheccApiClient({this.baseUrl = defaultProductionUrl, this.token});
 
   Future<void> loadSaved() async {
     final prefs = await SharedPreferences.getInstance();
-    baseUrl = prefs.getString(_kBaseUrlKey) ?? baseUrl;
+    final saved = prefs.getString(_kBaseUrlKey);
+    if (saved != null && saved.isNotEmpty && saved != 'http://10.0.2.2:8000') {
+      baseUrl = saved;
+    } else {
+      baseUrl = defaultProductionUrl;
+    }
     token = prefs.getString(_kTokenKey);
   }
 
@@ -73,7 +80,7 @@ class SheccApiClient {
   Future<Map<String, dynamic>> _get(String path, {bool auth = true}) async {
     final res = await http
         .get(Uri.parse('$baseUrl$path'), headers: _headers(auth: auth))
-        .timeout(const Duration(seconds: 12));
+        .timeout(const Duration(seconds: 35));
     return _decode(res);
   }
 
@@ -82,7 +89,7 @@ class SheccApiClient {
     final res = await http
         .post(Uri.parse('$baseUrl$path'),
             headers: _headers(auth: auth), body: jsonEncode(data))
-        .timeout(const Duration(seconds: 20));
+        .timeout(const Duration(seconds: 35));
     return _decode(res);
   }
 

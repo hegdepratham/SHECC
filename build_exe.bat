@@ -12,8 +12,8 @@ echo [3/4] Generating piece PNG assets...
 "C:\Users\hegde\AppData\Local\Python\bin\python.exe" tools\generate_pieces.py
 if errorlevel 1 exit /b 1
 
-echo [4/4] Bundling SHECC (UI + engine + assets + DB) into single executable...
-"C:\Users\hegde\AppData\Local\Python\bin\python.exe" -m PyInstaller --noconfirm --onefile --windowed --name SHECC ^
+echo [4/4] Bundling Shecc (UI + engine + assets + DB) into single executable...
+"C:\Users\hegde\AppData\Local\Python\bin\python.exe" -m PyInstaller --noconfirm --onefile --windowed --name Shecc --icon "assets\shecc_icon.ico" ^
   --paths tools ^
   --add-binary "chess_clone.exe;." ^
   --add-data "data\style_profile.json;data" ^
@@ -21,8 +21,9 @@ echo [4/4] Bundling SHECC (UI + engine + assets + DB) into single executable...
   --add-data "data\db_state.json.gz;data" ^
   --add-data "reports\phase4_context.json;reports" ^
   --add-data "assets\pieces;assets\pieces" ^
+  --add-data "assets\shecc_icon.png;assets" ^
   tools\chess_ui.py
 
 if errorlevel 1 exit /b 1
-copy /Y "dist\SHECC.exe" "SHECC.exe" >nul
-echo Done! Single executable created at: %~dp0SHECC.exe
+copy /Y "dist\Shecc.exe" "Shecc.exe" >nul
+echo Done! Single executable created at: %~dp0Shecc.exe

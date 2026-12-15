@@ -16,7 +16,7 @@ void main() {
       ),
     );
 
-    expect(find.text('SHECC'), findsOneWidget);
+    expect(find.text('Shecc'), findsOneWidget);
     expect(find.text('Sign In'), findsWidgets);
 
     await tester.tap(find.text('Create Account'));
