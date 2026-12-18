@@ -9,6 +9,58 @@ import 'package:shecc_mobile/services/api_client.dart';
 import 'package:shecc_mobile/theme.dart';
 import 'package:shecc_mobile/widgets/chess_board.dart';
 
+class _FakeSheccApiClient extends SheccApiClient {
+  int analyzeCalls = 0;
+  String? lastFeedbackBotId;
+  String? lastFeedbackVote;
+  String? lastFeedbackMoveUci;
+
+  _FakeSheccApiClient() : super(baseUrl: 'http://127.0.0.1:8000');
+
+  @override
+  Future<Map<String, dynamic>> analyzePosition({
+    required String fen,
+    int depth = 8,
+  }) async {
+    analyzeCalls += 1;
+    return {
+      'eval_cp': 120.0,
+      'best_uci': 'e2e4',
+      'best_san': 'e4',
+      'depth': depth,
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> playBotMove({
+    required String fen,
+    required String botId,
+    required int ply,
+  }) async {
+    return {
+      'bot_id': botId,
+      'uci': 'e7e5',
+      'san': 'e5',
+      'target_elo': 840,
+      'rationale': 'You played e5 in 12 real games here',
+      'eval_cp': 35.0,
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> sendBotFeedback({
+    required String botId,
+    required String vote,
+    String? fen,
+    String? moveUci,
+  }) async {
+    lastFeedbackBotId = botId;
+    lastFeedbackVote = vote;
+    lastFeedbackMoveUci = moveUci;
+    return {'ok': true, 'vote': vote, 'isolation_enforced': true};
+  }
+}
+
 void main() {
   testWidgets('AuthScreen renders Sign In and switches to Create Account', (WidgetTester tester) async {
     final api = SheccApiClient(baseUrl: 'http://127.0.0.1:8000');
@@ -109,5 +161,82 @@ void main() {
     await tester.tap(find.text('Hint'));
     await tester.pump();
     expect(find.text('Hide Hint'), findsOneWidget);
+  });
+
+  testWidgets('MatchScreen analysis mode displays live eval bar and updates on move', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+
+    final api = _FakeSheccApiClient();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildSheccTheme(),
+        home: MatchScreen(
+          api: api,
+          mode: MatchMode.analysis,
+          title: 'Analysis Board',
+          currentUser: const {'id': 'u1', 'username': 'ptm', 'elo_blitz': 840},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Analysis Board'), findsOneWidget);
+    expect(find.text('+1.2'), findsOneWidget);
+    expect(find.text('Best: e4'), findsOneWidget);
+    expect(api.analyzeCalls, 1);
+
+    // Tap e2 then e4 (row 6 col 4 -> index 52, row 4 col 4 -> index 36)
+    final squares = find.descendant(of: find.byType(GridView), matching: find.byType(GestureDetector));
+    await tester.tap(squares.at(52));
+    await tester.pump();
+    await tester.tap(squares.at(36));
+    await tester.pumpAndSettle();
+
+    expect(api.analyzeCalls, 2);
+    expect(find.text('Move 1 / 1'), findsOneWidget);
+  });
+
+  testWidgets('MatchScreen bot mode displays ptm rationale and sends feedback', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+
+    final api = _FakeSheccApiClient();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildSheccTheme(),
+        home: MatchScreen(
+          api: api,
+          mode: MatchMode.bot,
+          title: 'ptm (Clone Twin)',
+          botId: 'ptm_clone',
+          humanColor: 'white',
+          currentUser: const {'id': 'u1', 'username': 'ptm', 'elo_blitz': 840},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Human plays e2 -> e4; fake bot responds e7 -> e5
+    final squares = find.descendant(of: find.byType(GridView), matching: find.byType(GestureDetector));
+    await tester.tap(squares.at(52));
+    await tester.pump();
+    await tester.tap(squares.at(36));
+    await tester.pumpAndSettle();
+
+    expect(find.text('You played e5 in 12 real games here'), findsOneWidget);
+    expect(find.text('Move 2 / 2'), findsOneWidget);
+    expect(find.text('+0.3'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('👍 Like Me'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('👍 Like Me'));
+    await tester.pumpAndSettle();
+
+    expect(api.lastFeedbackBotId, 'ptm_clone');
+    expect(api.lastFeedbackVote, 'like_me');
+    expect(api.lastFeedbackMoveUci, 'e7e5');
   });
 }

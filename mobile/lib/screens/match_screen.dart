@@ -759,19 +759,39 @@ class _MatchScreenState extends State<MatchScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
                 IconButton(
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(minWidth: 34, minHeight: 36),
+                    padding: EdgeInsets.zero,
                     onPressed: _viewPly > 0 ? () => _rebuildFromUcis(List<String>.from(_movesUci), 0) : null,
                     icon: const Icon(Icons.first_page)),
                 IconButton(
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(minWidth: 34, minHeight: 36),
+                    padding: EdgeInsets.zero,
                     onPressed: _viewPly > 0 ? () => _rebuildFromUcis(List<String>.from(_movesUci), _viewPly - 1) : null,
                     icon: const Icon(Icons.chevron_left)),
-                Text('Move $_viewPly / ${_movesUci.length}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('Move $_viewPly / ${_movesUci.length}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                ),
                 IconButton(
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(minWidth: 34, minHeight: 36),
+                    padding: EdgeInsets.zero,
                     onPressed: _viewPly < _movesUci.length ? () => _rebuildFromUcis(List<String>.from(_movesUci), _viewPly + 1) : null,
                     icon: const Icon(Icons.chevron_right)),
                 IconButton(
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(minWidth: 34, minHeight: 36),
+                    padding: EdgeInsets.zero,
                     onPressed: _viewPly < _movesUci.length ? () => _rebuildFromUcis(List<String>.from(_movesUci), _movesUci.length) : null,
                     icon: const Icon(Icons.last_page)),
                 IconButton(
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(minWidth: 34, minHeight: 36),
+                    padding: EdgeInsets.zero,
                     onPressed: () {
                       Clipboard.setData(ClipboardData(text: _game.fen));
                       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('FEN copied')));
