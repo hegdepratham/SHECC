@@ -44,6 +44,9 @@ class SelectorConfig:
     clk_seconds: float | None = None
     imitate_mistakes: bool = True
     mistake_fingerprint: dict | None = None
+    tau_cp_override: float | None = None
+    max_cp_loss_guardrail: float | None = None
+    inaccuracy_nudge: float = 0.0
 
 
 @dataclass
@@ -105,6 +108,7 @@ def get_engine_candidate_scores(
     engine: chess.engine.SimpleEngine,
     depth: int = 4,
     multipv: int = 6,
+    time_limit: float | None = 0.75,
 ) -> dict[str, float]:
     """Query UCI engine for top-K objective move scores (centipawns from side-to-move POV)."""
     legal = list(board.legal_moves)
@@ -113,7 +117,8 @@ def get_engine_candidate_scores(
         return {}
 
     engine.configure({"UseBook": False, "Temperature": 0, "Deterministic": True, "PlayMode": "engine"})
-    infos = engine.analyse(board, chess.engine.Limit(depth=depth), multipv=k)
+    limit = chess.engine.Limit(depth=depth, time=time_limit) if time_limit else chess.engine.Limit(depth=depth)
+    infos = engine.analyse(board, limit, multipv=k)
     if isinstance(infos, dict):
         infos = [infos]
 
@@ -185,13 +190,16 @@ class PersonalityMoveSelector:
             w_quality = 1.60
             w_book = 0.45 * alpha
         else:  # "clone" with mistake imitation enabled
-            tau_cp = 75.0
-            if config.mistake_fingerprint:
-                buckets = config.mistake_fingerprint.get("buckets", {})
-                ctx_key = "low_time" if pos_ctx.clock_bucket in ("low_time", "scramble") else pos_ctx.phase
-                binfo = buckets.get(ctx_key, {})
-                if binfo.get("sufficient_data") and (binfo.get("unforced_error_rate") or 0.0) > 0.15:
-                    tau_cp = 92.0
+            if config.tau_cp_override is not None:
+                tau_cp = max(10.0, float(config.tau_cp_override))
+            else:
+                tau_cp = 75.0
+                if config.mistake_fingerprint:
+                    buckets = config.mistake_fingerprint.get("buckets", {})
+                    ctx_key = "low_time" if pos_ctx.clock_bucket in ("low_time", "scramble") else pos_ctx.phase
+                    binfo = buckets.get(ctx_key, {})
+                    if binfo.get("sufficient_data") and (binfo.get("unforced_error_rate") or 0.0) > 0.15:
+                        tau_cp = 92.0
             w_human = 1.25 * alpha
             w_quality = 1.0 - 0.30 * alpha
             w_book = (0.75 * alpha) if book_cnts else 0.0
@@ -202,6 +210,21 @@ class PersonalityMoveSelector:
         suppress_blunders = (mode == "stronger_self") or (mode == "clone" and not imitate_err)
         has_sound_move = bool(deltas) and any(d < 150.0 for d in deltas.values())
 
+        # Advantage/endgame Queen-hang guardrail for calibrated Clone mode
+        eff_guardrail: float | None = None
+        if mode == "clone" and imitate_err and config.max_cp_loss_guardrail is not None and cp_by_uci:
+            best_cp = max(cp_by_uci.values())
+            eff_guardrail = float(config.max_cp_loss_guardrail)
+            if best_cp >= 150.0 or pos_ctx.material_state == "ahead" or pos_ctx.phase == "endgame":
+                eff_guardrail = min(eff_guardrail, 175.0)
+            if pos_ctx.clock_bucket == "scramble":
+                eff_guardrail += 65.0
+            if not any(d < eff_guardrail for d in deltas.values()):
+                eff_guardrail = None
+
+        ranked_deltas = sorted(deltas.values()) if deltas else []
+        forced_best = len(ranked_deltas) >= 2 and ranked_deltas[1] >= 180.0
+
         # Combine strictly in dimensionless log-probability space
         combined_logits: list[float] = []
         for i in range(n):
@@ -209,8 +232,19 @@ class PersonalityMoveSelector:
             lq = math.log(max(1e-12, p_quality[i]))
             lb = math.log(max(1e-12, p_book[i]))
             logit = w_human * lh + w_quality * lq + w_book * lb
-            if suppress_blunders and has_sound_move and deltas.get(legal[i].uci(), 0.0) >= 150.0:
+            d_val = deltas.get(legal[i].uci(), 0.0) if deltas else 0.0
+            if suppress_blunders and has_sound_move and d_val >= 150.0:
                 logit -= 8.0
+            elif eff_guardrail is not None and d_val >= eff_guardrail:
+                logit -= 12.0
+            elif (
+                mode == "clone"
+                and imitate_err
+                and config.inaccuracy_nudge > 0.0
+                and not forced_best
+                and 25.0 <= d_val <= 95.0
+            ):
+                logit += min(0.85, config.inaccuracy_nudge * 2.4)
             combined_logits.append(logit)
 
         probs = softmax_probs(combined_logits)
