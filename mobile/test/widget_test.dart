@@ -73,6 +73,8 @@ void main() {
 
     expect(find.text('Shecc'), findsOneWidget);
     expect(find.text('Sign In'), findsWidgets);
+    expect(find.text('Remember me (keep signed in)'), findsOneWidget);
+    expect(find.byTooltip('Server URL'), findsNothing);
 
     await tester.tap(find.text('Create Account'));
     await tester.pumpAndSettle();
@@ -238,5 +240,42 @@ void main() {
     expect(api.lastFeedbackBotId, 'ptm_clone');
     expect(api.lastFeedbackVote, 'like_me');
     expect(api.lastFeedbackMoveUci, 'e7e5');
+  });
+
+  testWidgets('SheccChessBoard queues premove during opponent turn', (WidgetTester tester) async {
+    final game = ch.Chess();
+    game.move({'from': 'e2', 'to': 'e4'}); // Now Black to move
+    String? preFrom;
+    String? preTo;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 320,
+            height: 320,
+            child: SheccChessBoard(
+              game: game,
+              allowedColor: ch.Color.WHITE,
+              onMove: (_, _, _) {},
+              onPremove: (f, t) {
+                preFrom = f;
+                preTo = t;
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final squares = find.descendant(of: find.byType(GridView), matching: find.byType(GestureDetector));
+    // Queue White premove d2 (index 51) -> d4 (index 35) while it is Black's turn
+    await tester.tap(squares.at(51));
+    await tester.pump();
+    await tester.tap(squares.at(35));
+    await tester.pump();
+
+    expect(preFrom, 'd2');
+    expect(preTo, 'd4');
   });
 }

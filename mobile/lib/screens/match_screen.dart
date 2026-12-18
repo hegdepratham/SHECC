@@ -25,6 +25,7 @@ class MatchScreen extends StatefulWidget {
   final String? initialFen;
   final List<dynamic>? puzzles;
   final int initialPuzzleIdx;
+  final bool oneHandMode;
 
   const MatchScreen({
     super.key,
@@ -40,6 +41,7 @@ class MatchScreen extends StatefulWidget {
     this.initialFen,
     this.puzzles,
     this.initialPuzzleIdx = 0,
+    this.oneHandMode = false,
   });
 
   @override
@@ -85,6 +87,11 @@ class _MatchScreenState extends State<MatchScreen> {
   String? _liveBestSan;
   bool _analyzingPos = false;
 
+  // Premove & ergonomics state
+  String? _premoveFrom;
+  String? _premoveTo;
+  late bool _oneHandMode;
+
   // Puzzle trainer state
   int _puzzleIdx = 0;
   bool _puzzleSolved = false;
@@ -105,6 +112,7 @@ class _MatchScreenState extends State<MatchScreen> {
   @override
   void initState() {
     super.initState();
+    _oneHandMode = widget.oneHandMode;
     _game = widget.initialFen != null ? ch.Chess.fromFEN(widget.initialFen!) : ch.Chess();
     _flipped = widget.humanColor == 'black';
 
@@ -227,6 +235,53 @@ class _MatchScreenState extends State<MatchScreen> {
         _flipped = white['id'] != widget.currentUser['id'];
       }
     });
+    if (widget.mode == MatchMode.online1v1 && _onlineStatus == 'ongoing') {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _tryExecutePremove());
+    }
+  }
+
+  void _onPremove(String from, String to) {
+    setState(() {
+      _premoveFrom = from;
+      _premoveTo = to;
+    });
+  }
+
+  void _clearPremove() {
+    if (_premoveFrom == null && _premoveTo == null) return;
+    setState(() {
+      _premoveFrom = null;
+      _premoveTo = null;
+    });
+  }
+
+  void _tryExecutePremove() {
+    if (!mounted || _premoveFrom == null || _premoveTo == null || _game.game_over || _onlineStatus != 'ongoing') {
+      return;
+    }
+    ch.Color? myCol;
+    if (widget.mode == MatchMode.online1v1 && _whiteMeta != null) {
+      myCol = _whiteMeta!['id'] == widget.currentUser['id'] ? ch.Color.WHITE : ch.Color.BLACK;
+    } else if (widget.mode == MatchMode.bot) {
+      myCol = widget.humanColor == 'white' ? ch.Color.WHITE : ch.Color.BLACK;
+    }
+    if (myCol == null || _game.turn != myCol) return;
+
+    final from = _premoveFrom!;
+    final to = _premoveTo!;
+    final piece = _game.get(from);
+    final isPromo = piece != null &&
+        piece.type == ch.PieceType.PAWN &&
+        ((piece.color == ch.Color.WHITE && to.endsWith('8')) ||
+            (piece.color == ch.Color.BLACK && to.endsWith('1')));
+    final legal = _game.generate_moves({'square': from}).any((m) => m.toAlgebraic == to);
+    setState(() {
+      _premoveFrom = null;
+      _premoveTo = null;
+    });
+    if (legal) {
+      _onHumanMove(from, to, isPromo ? 'q' : null);
+    }
   }
 
   Future<void> _loadReplayAndReview() async {
@@ -376,6 +431,9 @@ class _MatchScreenState extends State<MatchScreen> {
             if (cp != null) _liveEvalCp = cp;
           });
           _checkLocalTermination();
+          if (!_game.game_over) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => _tryExecutePremove());
+          }
         }
       }
     } catch (e) {
@@ -485,6 +543,81 @@ class _MatchScreenState extends State<MatchScreen> {
         _onlineStatus == 'ongoing' &&
         (_viewPly == _movesUci.length || widget.mode == MatchMode.boardEditor);
 
+    final canPremove = (widget.mode == MatchMode.online1v1 || widget.mode == MatchMode.bot) &&
+        _onlineStatus == 'ongoing' &&
+        _viewPly == _movesUci.length;
+
+    final boardWidget = SheccChessBoard(
+      game: _game,
+      flipped: _flipped,
+      interactive: interactive,
+      allowedColor: allowedCol,
+      lastMoveFrom: fromSq,
+      lastMoveTo: toSq,
+      premoveFrom: _premoveFrom,
+      premoveTo: _premoveTo,
+      arrowFrom: arrowFrom,
+      arrowTo: arrowTo,
+      arrowColor: widget.mode == MatchMode.puzzle ? SheccColors.accentAmber : SheccColors.accentCyan,
+      palette: _palette,
+      onMove: widget.mode == MatchMode.boardEditor ? null : _onHumanMove,
+      onPremove: canPremove ? _onPremove : null,
+      onSquareTap: widget.mode == MatchMode.boardEditor ? _onEditorSquareTap : null,
+    );
+
+    final showEvalBar = widget.mode == MatchMode.analysis || (widget.mode == MatchMode.bot && _liveEvalCp != null);
+    final controlsWithoutEval = <Widget>[
+      if (_premoveFrom != null && _premoveTo != null)
+        Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: SheccColors.accentBlue.withValues(alpha: 0.18),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: SheccColors.accentBlue),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.bolt_rounded, size: 16, color: SheccColors.accentCyan),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Premove queued: $_premoveFrom → $_premoveTo',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
+              TextButton(
+                onPressed: _clearPremove,
+                style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                child: const Text('Cancel'),
+              ),
+            ],
+          ),
+        ),
+      if (widget.mode == MatchMode.puzzle) _buildPuzzlePanel(),
+      if (widget.mode == MatchMode.bot && _botRationale != null) _buildBotRationaleAndFeedbackCard(),
+      if (widget.mode == MatchMode.boardEditor) _buildEditorPalette(),
+      if (_onlineStatus == 'finished') _buildResultBanner(),
+      if (_drawOfferBy != null && widget.mode == MatchMode.online1v1 && _onlineStatus == 'ongoing')
+        _buildDrawOfferBanner(),
+      if (widget.mode == MatchMode.online1v1 && _onlineStatus == 'ongoing') _buildOnlineControls(),
+      if (widget.mode == MatchMode.offline1v1)
+        SwitchListTile(
+          value: _autoFlipOffline,
+          onChanged: (v) => setState(() => _autoFlipOffline = v),
+          title: const Text('Auto-Flip Each Turn', style: TextStyle(fontSize: 13)),
+          dense: true,
+        ),
+      if (_reviewLoading) const LinearProgressIndicator(),
+      if (_reviewData != null) _buildGameReviewCard(),
+      if (widget.mode != MatchMode.boardEditor && widget.mode != MatchMode.puzzle) _buildMoveNavigator(),
+    ];
+
+    final sideControls = <Widget>[
+      if (showEvalBar) _buildEvalBarWidget(),
+      ...controlsWithoutEval,
+    ];
+
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
@@ -500,64 +633,83 @@ class _MatchScreenState extends State<MatchScreen> {
               ),
             ),
           IconButton(
+            onPressed: () => setState(() => _oneHandMode = !_oneHandMode),
+            icon: Icon(
+              _oneHandMode ? Icons.pan_tool_alt : Icons.pan_tool_alt_outlined,
+              color: _oneHandMode ? SheccColors.accentCyan : null,
+            ),
+            tooltip: 'One-Hand Mode',
+          ),
+          IconButton(
             onPressed: () => setState(() => _flipped = !_flipped),
             icon: const Icon(Icons.swap_vert_rounded),
             tooltip: 'Flip Board',
           ),
         ],
       ),
-      body: Column(
-        children: [
-          _buildPlayerStrip(isTop: true),
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              child: Column(
-                children: [
-                  if (widget.mode == MatchMode.analysis || (widget.mode == MatchMode.bot && _liveEvalCp != null))
-                    _buildEvalBarWidget(),
-                  SheccChessBoard(
-                    game: _game,
-                    flipped: _flipped,
-                    interactive: interactive,
-                    allowedColor: allowedCol,
-                    lastMoveFrom: fromSq,
-                    lastMoveTo: toSq,
-                    arrowFrom: arrowFrom,
-                    arrowTo: arrowTo,
-                    arrowColor: widget.mode == MatchMode.puzzle ? SheccColors.accentAmber : SheccColors.accentCyan,
-                    palette: _palette,
-                    onMove: widget.mode == MatchMode.boardEditor ? null : _onHumanMove,
-                    onSquareTap: widget.mode == MatchMode.boardEditor ? _onEditorSquareTap : null,
-                  ),
-                  const SizedBox(height: 8),
-                  _buildPlayerStrip(isTop: false),
-                  const SizedBox(height: 10),
-                  if (widget.mode == MatchMode.puzzle) _buildPuzzlePanel(),
-                  if (widget.mode == MatchMode.bot && _botRationale != null)
-                    _buildBotRationaleAndFeedbackCard(),
-                  if (widget.mode == MatchMode.boardEditor) _buildEditorPalette(),
-                  if (_onlineStatus == 'finished') _buildResultBanner(),
-                  if (_drawOfferBy != null && widget.mode == MatchMode.online1v1 && _onlineStatus == 'ongoing')
-                    _buildDrawOfferBanner(),
-                  if (widget.mode == MatchMode.online1v1 && _onlineStatus == 'ongoing')
-                    _buildOnlineControls(),
-                  if (widget.mode == MatchMode.offline1v1)
-                    SwitchListTile(
-                      value: _autoFlipOffline,
-                      onChanged: (v) => setState(() => _autoFlipOffline = v),
-                      title: const Text('Auto-Flip Each Turn', style: TextStyle(fontSize: 13)),
-                      dense: true,
+      body: LayoutBuilder(
+        builder: (ctx, constraints) {
+          final isWide = constraints.maxWidth >= 640;
+          if (isWide) {
+            // Split-screen / tablet / landscape side-by-side layout
+            final maxBoardSide = (constraints.maxHeight - 110).clamp(220.0, constraints.maxWidth * 0.56);
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: SizedBox(
+                    width: maxBoardSide,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        _buildPlayerStrip(isTop: true),
+                        const SizedBox(height: 6),
+                        Expanded(child: Center(child: boardWidget)),
+                        const SizedBox(height: 6),
+                        _buildPlayerStrip(isTop: false),
+                      ],
                     ),
-                  if (_reviewLoading) const LinearProgressIndicator(),
-                  if (_reviewData != null) _buildGameReviewCard(),
-                  if (widget.mode != MatchMode.boardEditor && widget.mode != MatchMode.puzzle)
-                    _buildMoveNavigator(),
-                ],
+                  ),
+                ),
+                const VerticalDivider(width: 1, color: SheccColors.border),
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(children: sideControls),
+                  ),
+                ),
+              ],
+            );
+          }
+
+          // Portrait / narrow split-screen stacked layout (supports One-Hand bottom-anchored mode)
+          return Column(
+            children: [
+              if (!_oneHandMode) _buildPlayerStrip(isTop: true),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  child: Column(
+                    children: [
+                      if (_oneHandMode) ...[
+                        const SizedBox(height: 28),
+                        _buildPlayerStrip(isTop: true),
+                        const SizedBox(height: 6),
+                      ],
+                      if (showEvalBar) _buildEvalBarWidget(),
+                      boardWidget,
+                      const SizedBox(height: 8),
+                      _buildPlayerStrip(isTop: false),
+                      const SizedBox(height: 10),
+                      ...controlsWithoutEval,
+                    ],
+                  ),
+                ),
               ),
-            ),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -954,7 +1106,10 @@ class _MatchScreenState extends State<MatchScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -967,7 +1122,6 @@ class _MatchScreenState extends State<MatchScreen> {
                     style: const TextStyle(color: SheccColors.accentCyan, fontSize: 11, fontWeight: FontWeight.w800),
                   ),
                 ),
-                const Spacer(),
                 Text(
                   'Blunder: ${p['played_san']} (-$cpLoss cp)',
                   style: const TextStyle(color: SheccColors.dangerRed, fontSize: 11.5, fontWeight: FontWeight.w700),

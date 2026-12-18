@@ -22,6 +22,7 @@ class AuthScreen extends StatefulWidget {
 class _AuthScreenState extends State<AuthScreen> {
   _AuthView _view = _AuthView.login;
   bool _busy = false;
+  bool _rememberMe = true;
   String? _error;
   String? _info;
   String? _devOtpHint;
@@ -55,41 +56,17 @@ class _AuthScreenState extends State<AuthScreen> {
     });
   }
 
-  Future<void> _showServerConfig() async {
-    final ctrl = TextEditingController(text: widget.api.baseUrl);
-    final saved = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: SheccColors.bgCard,
-        title: const Text('Backend Server URL'),
-        content: TextField(
-          controller: ctrl,
-          decoration: const InputDecoration(
-            labelText: 'Server URL',
-            hintText: 'http://10.0.2.2:8000 or https://your-app.onrender.com',
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Save')),
-        ],
-      ),
-    );
-    if (saved != null && saved.trim().isNotEmpty) {
-      await widget.api.setBaseUrl(saved);
-      if (mounted) {
-        setState(() => _info = 'Server set to ${widget.api.baseUrl}');
-      }
-    }
-  }
-
   Future<void> _doLogin() async {
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      await widget.api.login(_identCtrl.text.trim(), _passCtrl.text);
+      await widget.api.login(
+        _identCtrl.text.trim(),
+        _passCtrl.text,
+        rememberMe: _rememberMe,
+      );
       widget.onAuthenticated();
     } catch (e) {
       setState(() => _error = e.toString());
@@ -211,11 +188,6 @@ class _AuthScreenState extends State<AuthScreen> {
                                 style: TextStyle(color: SheccColors.textMuted, fontSize: 12)),
                           ],
                         ),
-                      ),
-                      IconButton(
-                        onPressed: _showServerConfig,
-                        icon: const Icon(Icons.dns_rounded, color: SheccColors.textMuted),
-                        tooltip: 'Server URL',
                       ),
                     ],
                   ),
@@ -387,6 +359,14 @@ class _AuthScreenState extends State<AuthScreen> {
               labelText: 'Password',
               prefixIcon: Icon(Icons.lock_outline),
             ),
+          ),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: const Text('Remember me (keep signed in)', style: TextStyle(fontSize: 12.5)),
+            value: _rememberMe,
+            onChanged: (v) => setState(() => _rememberMe = v ?? true),
           ),
         ];
       case _AuthView.signup:

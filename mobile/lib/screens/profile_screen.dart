@@ -29,6 +29,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   List<dynamic> _friends = [];
   List<dynamic> _pendingIn = [];
   List<dynamic> _games = [];
+  List<dynamic> _adminUsers = [];
   bool _loading = true;
   final _addFriendCtrl = TextEditingController();
 
@@ -51,12 +52,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final me = await widget.api.getMe();
       final fr = await widget.api.getFriends();
       final gm = await widget.api.getMyGames();
+      List<dynamic> admUsers = [];
+      if (me['role'] == 'admin' && me['username'] == 'ptm') {
+        try {
+          admUsers = await widget.api.getAdminUsers();
+        } catch (_) {}
+      }
       if (!mounted) return;
       setState(() {
         _user = me;
         _friends = (fr['friends'] as List<dynamic>?) ?? [];
         _pendingIn = (fr['pending_incoming'] as List<dynamic>?) ?? [];
         _games = gm;
+        _adminUsers = admUsers;
       });
     } catch (_) {} finally {
       if (mounted) setState(() => _loading = false);
@@ -120,6 +128,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
         actions: [
           IconButton(
             onPressed: () async {
+              final confirm = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  backgroundColor: SheccColors.bgCard,
+                  title: const Text('Sign Out?'),
+                  content: const Text('You can still use Offline 1v1, Analysis, and Board Editor while signed out.'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(backgroundColor: SheccColors.dangerRed),
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: const Text('Sign Out'),
+                    ),
+                  ],
+                ),
+              );
+              if (confirm != true) return;
               await widget.api.setToken(null);
               if (context.mounted) {
                 Navigator.pop(context);
@@ -348,10 +373,255 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
             ),
+            if (_user['role'] == 'admin' && _user['username'] == 'ptm') ...[
+              const SizedBox(height: 12),
+              _buildAdminUsersCard(),
+            ],
           ],
         ),
       ),
     );
+  }
+
+  Widget _buildAdminUsersCard() => Card(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.admin_panel_settings, color: SheccColors.accentAmber, size: 19),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Admin: Users (${_adminUsers.length})',
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => _showAdminUserDialog(null),
+                    icon: const Icon(Icons.person_add_alt_1, size: 16),
+                    label: const Text('Add'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              const Text(
+                'Passwords are one-way hashed (PBKDF2) and cannot be viewed; edit to reset.',
+                style: TextStyle(fontSize: 11, color: SheccColors.textMuted),
+              ),
+              const SizedBox(height: 8),
+              if (_adminUsers.isEmpty)
+                const Text(
+                  'No user list returned yet (push server update to enable /admin/users).',
+                  style: TextStyle(fontSize: 12, color: SheccColors.textMuted),
+                )
+              else
+                ..._adminUsers.map((u) {
+                  final isAdm = u['role'] == 'admin';
+                  final rowMap = Map<String, dynamic>.from(u as Map);
+                  return ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: SheccAvatar(
+                      username: rowMap['username'].toString(),
+                      avatarUrl: widget.api.resolveUrl(rowMap['avatar_url']?.toString()),
+                      radius: 17,
+                      isOnline: rowMap['is_online'] == true,
+                    ),
+                    title: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            rowMap['username'].toString(),
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                        if (isAdm) ...[
+                          const SizedBox(width: 6),
+                          const Text('ADMIN', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: SheccColors.accentAmber)),
+                        ],
+                      ],
+                    ),
+                    subtitle: Text(
+                      '${rowMap['email'] ?? ''}\n${rowMap['phone'] ?? ''} · ⚡${rowMap['elo_blitz']} ⏱${rowMap['elo_rapid']} · ${_formatCreatedAt(rowMap['created_at']?.toString())}',
+                      style: const TextStyle(fontSize: 11, color: SheccColors.textMuted),
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Edit user',
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.edit_outlined, size: 18, color: SheccColors.accentCyan),
+                          onPressed: () => _showAdminUserDialog(rowMap),
+                        ),
+                        if (!isAdm)
+                          IconButton(
+                            tooltip: 'Delete user',
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.delete_outline, size: 18, color: SheccColors.dangerRed),
+                            onPressed: () => _confirmDeleteUser(rowMap),
+                          ),
+                      ],
+                    ),
+                  );
+                }),
+            ],
+          ),
+        ),
+      );
+
+  Future<void> _showAdminUserDialog(Map<String, dynamic>? existing) async {
+    final isEdit = existing != null;
+    final unCtrl = TextEditingController(text: existing?['username']?.toString() ?? '');
+    final emCtrl = TextEditingController(text: existing?['email']?.toString() ?? '');
+    final phCtrl = TextEditingController(text: existing?['phone']?.toString() ?? '');
+    final pwCtrl = TextEditingController();
+    final blitzCtrl = TextEditingController(text: (existing?['elo_blitz'] ?? 400).toString());
+    final rapidCtrl = TextEditingController(text: (existing?['elo_rapid'] ?? 400).toString());
+    bool verified = existing?['email_verified'] != false;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text(isEdit ? 'Edit ${existing['username']}' : 'Add User'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: unCtrl, decoration: const InputDecoration(labelText: 'Username', isDense: true)),
+                const SizedBox(height: 8),
+                TextField(controller: emCtrl, decoration: const InputDecoration(labelText: 'Email', isDense: true)),
+                const SizedBox(height: 8),
+                TextField(controller: phCtrl, decoration: const InputDecoration(labelText: 'Phone (+country code)', isDense: true)),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: pwCtrl,
+                  obscureText: true,
+                  decoration: InputDecoration(
+                    labelText: isEdit ? 'New Password (optional reset)' : 'Password (min 8 chars)',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: blitzCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Blitz Elo', isDense: true),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: rapidCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Rapid Elo', isDense: true),
+                      ),
+                    ),
+                  ],
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('Email verified'),
+                  value: verified,
+                  onChanged: (v) => setDlg(() => verified = v),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: Text(isEdit ? 'Save' : 'Create')),
+          ],
+        ),
+      ),
+    );
+
+    if (saved == true && mounted) {
+      try {
+        final bElo = int.tryParse(blitzCtrl.text.trim()) ?? 400;
+        final rElo = int.tryParse(rapidCtrl.text.trim()) ?? 400;
+        if (isEdit) {
+          await widget.api.updateAdminUser(
+            existing['id'].toString(),
+            username: unCtrl.text.trim(),
+            email: emCtrl.text.trim(),
+            phone: phCtrl.text.trim(),
+            newPassword: pwCtrl.text.isEmpty ? null : pwCtrl.text,
+            emailVerified: verified,
+            eloBlitz: bElo,
+            eloRapid: rElo,
+          );
+        } else {
+          await widget.api.createAdminUser(
+            username: unCtrl.text.trim(),
+            email: emCtrl.text.trim(),
+            phone: phCtrl.text.trim(),
+            password: pwCtrl.text,
+            emailVerified: verified,
+            eloBlitz: bElo,
+            eloRapid: rElo,
+          );
+        }
+        await _refresh();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(isEdit ? 'User updated.' : 'User created.')),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Admin error: $e')));
+        }
+      }
+    }
+    unCtrl.dispose();
+    emCtrl.dispose();
+    phCtrl.dispose();
+    pwCtrl.dispose();
+    blitzCtrl.dispose();
+    rapidCtrl.dispose();
+  }
+
+  Future<void> _confirmDeleteUser(Map<String, dynamic> target) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete ${target['username']}?'),
+        content: const Text('This removes the account, friendships, and pending challenges permanently.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: SheccColors.dangerRed),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) {
+      try {
+        await widget.api.deleteAdminUser(target['id'].toString());
+        await _refresh();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Deleted ${target['username']}.')),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Delete failed: $e')));
+        }
+      }
+    }
   }
 
   Widget _eloTile(String title, dynamic elo, dynamic perf, Color accent) => Expanded(

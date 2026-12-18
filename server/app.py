@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, Uplo
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
-from sqlalchemy import create_engine, or_, select
+from sqlalchemy import create_engine, delete, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from .chess_services import (
@@ -96,6 +96,28 @@ class BotFeedbackIn(BaseModel):
     vote: str  # "like_me" | "too_strong" | "too_weak" | "blunder"
     fen: str | None = None
     move_uci: str | None = None
+
+
+class AdminCreateUserIn(BaseModel):
+    username: str
+    email: str
+    phone: str
+    password: str
+    email_verified: bool = True
+    phone_verified: bool = False
+    elo_blitz: int = 400
+    elo_rapid: int = 400
+
+
+class AdminUpdateUserIn(BaseModel):
+    username: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    new_password: str | None = None
+    email_verified: bool | None = None
+    phone_verified: bool | None = None
+    elo_blitz: int | None = None
+    elo_rapid: int | None = None
 
 
 class FriendRequestIn(BaseModel):
@@ -474,6 +496,156 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "readonly_bot_brain_games": style_meta.get("historical_games", style_meta.get("games_analyzed", 0)),
             "isolation_enforced": True,
         }
+
+    @app.get("/admin/users")
+    def admin_list_users(
+        user: User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        if user.role != "admin" or user.username != "ptm":
+            raise HTTPException(status_code=403, detail="Admin access restricted to ptm.")
+        rows = db.scalars(select(User).order_by(User.created_at.desc())).all()
+        users_out = []
+        for u in rows:
+            prof = _user_profile_dict(u)
+            prof["is_online"] = hub.is_user_online(u.id, u.last_seen_at)
+            prof["last_seen_at"] = u.last_seen_at.isoformat() if u.last_seen_at else None
+            users_out.append(prof)
+        return {"count": len(users_out), "users": users_out}
+
+    @app.post("/admin/users", status_code=201)
+    def admin_create_user(
+        body: AdminCreateUserIn,
+        user: User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        if user.role != "admin" or user.username != "ptm":
+            raise HTTPException(status_code=403, detail="Admin access restricted to ptm.")
+        try:
+            username = normalize_username(body.username, allow_admin_ptm=False)
+            email = normalize_email(body.email)
+            phone = normalize_phone(body.phone)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        if len(body.password) < 8:
+            raise HTTPException(status_code=400, detail="Password must be at least 8 characters.")
+        exists = db.scalar(
+            select(User).where(or_(User.username == username, User.email == email, User.phone == phone))
+        )
+        if exists is not None:
+            raise HTTPException(status_code=409, detail="Username, email, or phone already registered.")
+        e_b = max(400, int(body.elo_blitz))
+        e_r = max(400, int(body.elo_rapid))
+        new_u = User(
+            username=username,
+            role="user",
+            email=email,
+            phone=phone,
+            password_hash=hash_password(body.password),
+            token_version=1,
+            email_verified=bool(body.email_verified),
+            phone_verified=bool(body.phone_verified),
+            elo_blitz=e_b,
+            elo_rapid=e_r,
+            perf_elo_blitz=e_b,
+            perf_elo_rapid=e_r,
+        )
+        db.add(new_u)
+        db.commit()
+        db.refresh(new_u)
+        return _user_profile_dict(new_u)
+
+    @app.patch("/admin/users/{target_id}")
+    def admin_update_user(
+        target_id: str,
+        body: AdminUpdateUserIn,
+        user: User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        if user.role != "admin" or user.username != "ptm":
+            raise HTTPException(status_code=403, detail="Admin access restricted to ptm.")
+        target = db.get(User, target_id)
+        if target is None:
+            raise HTTPException(status_code=404, detail="User not found.")
+
+        if body.username is not None:
+            if target.username == "ptm" and body.username.strip().lower() != "ptm":
+                raise HTTPException(status_code=400, detail="Cannot rename the admin 'ptm' account.")
+            try:
+                new_un = normalize_username(body.username, allow_admin_ptm=(target.username == "ptm"))
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e)) from e
+            clash = db.scalar(select(User).where(User.username == new_un, User.id != target.id))
+            if clash is not None:
+                raise HTTPException(status_code=409, detail="Username is already taken.")
+            target.username = new_un
+
+        if body.email is not None:
+            try:
+                new_em = normalize_email(body.email)
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e)) from e
+            clash = db.scalar(select(User).where(User.email == new_em, User.id != target.id))
+            if clash is not None:
+                raise HTTPException(status_code=409, detail="Email is already registered.")
+            target.email = new_em
+
+        if body.phone is not None:
+            try:
+                new_ph = normalize_phone(body.phone)
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e)) from e
+            clash = db.scalar(select(User).where(User.phone == new_ph, User.id != target.id))
+            if clash is not None:
+                raise HTTPException(status_code=409, detail="Phone number is already registered.")
+            target.phone = new_ph
+
+        if body.new_password is not None and body.new_password != "":
+            if len(body.new_password) < 8:
+                raise HTTPException(status_code=400, detail="New password must be at least 8 characters.")
+            target.password_hash = hash_password(body.new_password)
+            target.token_version += 1
+
+        if body.email_verified is not None:
+            target.email_verified = bool(body.email_verified)
+        if body.phone_verified is not None:
+            target.phone_verified = bool(body.phone_verified)
+        if body.elo_blitz is not None:
+            target.elo_blitz = max(400, int(body.elo_blitz))
+        if body.elo_rapid is not None:
+            target.elo_rapid = max(400, int(body.elo_rapid))
+
+        db.commit()
+        db.refresh(target)
+        return _user_profile_dict(target)
+
+    @app.delete("/admin/users/{target_id}")
+    def admin_delete_user(
+        target_id: str,
+        user: User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        if user.role != "admin" or user.username != "ptm":
+            raise HTTPException(status_code=403, detail="Admin access restricted to ptm.")
+        target = db.get(User, target_id)
+        if target is None:
+            raise HTTPException(status_code=404, detail="User not found.")
+        if target.username == "ptm" or target.role == "admin":
+            raise HTTPException(status_code=400, detail="Cannot delete the admin 'ptm' account.")
+
+        db.execute(delete(OtpChallenge).where(OtpChallenge.target == target.email))
+        db.execute(
+            delete(Friendship).where(or_(Friendship.requester_id == target.id, Friendship.addressee_id == target.id))
+        )
+        db.execute(
+            delete(Challenge).where(or_(Challenge.from_user_id == target.id, Challenge.to_user_id == target.id))
+        )
+        db.execute(delete(BotMilestone).where(BotMilestone.user_id == target.id))
+        db.execute(update(Game).where(Game.white_user_id == target.id).values(white_user_id=None))
+        db.execute(update(Game).where(Game.black_user_id == target.id).values(black_user_id=None))
+        db.delete(target)
+        db.commit()
+        return {"ok": True, "deleted_id": target_id}
 
     @app.get("/bots")
     def list_bots() -> dict:

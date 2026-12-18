@@ -17,11 +17,14 @@ class SheccChessBoard extends StatefulWidget {
   final ch.Color? allowedColor; // null = both colors allowed (offline/analysis)
   final String? lastMoveFrom;
   final String? lastMoveTo;
+  final String? premoveFrom;
+  final String? premoveTo;
   final String? arrowFrom;
   final String? arrowTo;
   final Color arrowColor;
   final BoardPalette palette;
   final void Function(String from, String to, String? promotion)? onMove;
+  final void Function(String from, String to)? onPremove;
   final void Function(String square)? onSquareTap;
 
   const SheccChessBoard({
@@ -32,11 +35,14 @@ class SheccChessBoard extends StatefulWidget {
     this.allowedColor,
     this.lastMoveFrom,
     this.lastMoveTo,
+    this.premoveFrom,
+    this.premoveTo,
     this.arrowFrom,
     this.arrowTo,
     this.arrowColor = SheccColors.accentCyan,
     this.palette = BoardPalette.midnight,
     this.onMove,
+    this.onPremove,
     this.onSquareTap,
   });
 
@@ -85,6 +91,37 @@ class _SheccChessBoardState extends State<SheccChessBoard> {
     }
     if (!widget.interactive || widget.onMove == null) return;
     if (widget.allowedColor != null && widget.game.turn != widget.allowedColor) {
+      if (widget.onPremove == null) return;
+      final tapped = widget.game.get(sq);
+      if (_selectedSq != null) {
+        if (_selectedSq == sq) {
+          setState(() {
+            _selectedSq = null;
+            _legalTargets = {};
+          });
+          return;
+        }
+        if (tapped != null && tapped.color == widget.allowedColor) {
+          setState(() {
+            _selectedSq = sq;
+            _legalTargets = {};
+          });
+          return;
+        }
+        final from = _selectedSq!;
+        setState(() {
+          _selectedSq = null;
+          _legalTargets = {};
+        });
+        widget.onPremove!(from, sq);
+        return;
+      }
+      if (tapped != null && tapped.color == widget.allowedColor) {
+        setState(() {
+          _selectedSq = sq;
+          _legalTargets = {};
+        });
+      }
       return;
     }
 
@@ -189,6 +226,12 @@ class _SheccChessBoardState extends State<SheccChessBoard> {
                     sq == widget.lastMoveTo;
                 if (isHighlighted) {
                   bg = isLight ? widget.palette.highlightLight : widget.palette.highlightDark;
+                }
+                if (sq == widget.premoveFrom || sq == widget.premoveTo) {
+                  bg = Color.alphaBlend(
+                    const Color(0xFF3B82F6).withValues(alpha: 0.48),
+                    bg,
+                  );
                 }
                 if (sq == checkSq) {
                   bg = SheccColors.dangerRed.withValues(alpha: 0.85);

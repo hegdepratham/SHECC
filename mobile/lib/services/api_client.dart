@@ -64,10 +64,10 @@ class SheccApiClient {
     await prefs.setString(_kBaseUrlKey, baseUrl);
   }
 
-  Future<void> setToken(String? newToken) async {
+  Future<void> setToken(String? newToken, {bool persist = true}) async {
     token = newToken;
     try {
-      if (newToken == null) {
+      if (newToken == null || !persist) {
         await _secureStorage.delete(key: _kTokenKey);
       } else {
         await _secureStorage.write(key: _kTokenKey, value: newToken);
@@ -122,6 +122,21 @@ class SheccApiClient {
     return _decode(res);
   }
 
+  Future<Map<String, dynamic>> _patch(String path, Map<String, dynamic> data) async {
+    final res = await http
+        .patch(Uri.parse('$baseUrl$path'),
+            headers: _headers(auth: true), body: jsonEncode(data))
+        .timeout(const Duration(seconds: 35));
+    return _decode(res);
+  }
+
+  Future<Map<String, dynamic>> _delete(String path) async {
+    final res = await http
+        .delete(Uri.parse('$baseUrl$path'), headers: _headers(auth: true))
+        .timeout(const Duration(seconds: 35));
+    return _decode(res);
+  }
+
   // ---------------- Auth & OTP ----------------
   Future<Map<String, dynamic>> signup({
     required String username,
@@ -149,12 +164,16 @@ class SheccApiClient {
     return res;
   }
 
-  Future<Map<String, dynamic>> login(String identifier, String password) async {
+  Future<Map<String, dynamic>> login(
+    String identifier,
+    String password, {
+    bool rememberMe = true,
+  }) async {
     final res = await _post(
         '/auth/login', {'identifier': identifier, 'password': password},
         auth: false);
     if (res['access_token'] != null) {
-      await setToken(res['access_token'].toString());
+      await setToken(res['access_token'].toString(), persist: rememberMe);
     }
     return res;
   }
@@ -281,6 +300,54 @@ class SheccApiClient {
         'fen': ?fen,
         'move_uci': ?moveUci,
       });
+
+  // ---------------- Admin (ptm only) ----------------
+  Future<List<dynamic>> getAdminUsers() async {
+    final r = await _get('/admin/users');
+    return (r['users'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> createAdminUser({
+    required String username,
+    required String email,
+    required String phone,
+    required String password,
+    bool emailVerified = true,
+    int eloBlitz = 400,
+    int eloRapid = 400,
+  }) =>
+      _post('/admin/users', {
+        'username': username,
+        'email': email,
+        'phone': phone,
+        'password': password,
+        'email_verified': emailVerified,
+        'elo_blitz': eloBlitz,
+        'elo_rapid': eloRapid,
+      });
+
+  Future<Map<String, dynamic>> updateAdminUser(
+    String userId, {
+    String? username,
+    String? email,
+    String? phone,
+    String? newPassword,
+    bool? emailVerified,
+    int? eloBlitz,
+    int? eloRapid,
+  }) =>
+      _patch('/admin/users/$userId', {
+        'username': ?username,
+        'email': ?email,
+        'phone': ?phone,
+        if (newPassword != null && newPassword.isNotEmpty) 'new_password': newPassword,
+        'email_verified': ?emailVerified,
+        'elo_blitz': ?eloBlitz,
+        'elo_rapid': ?eloRapid,
+      });
+
+  Future<Map<String, dynamic>> deleteAdminUser(String userId) =>
+      _delete('/admin/users/$userId');
 
   // ---------------- WebSockets ----------------
   String _wsBase() {

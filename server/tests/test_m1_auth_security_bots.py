@@ -77,8 +77,9 @@ def test_signup_otp_recovery_token_version_and_admin_guard(tmp_path: Path) -> No
     assert u["elo_rapid"] == 400
     assert "created_at" in u
 
-    # Normal user blocked from admin ptm endpoint
+    # Normal user blocked from admin ptm endpoints
     assert client.get("/admin/ptm-status", headers={"Authorization": f"Bearer {tok1}"}).status_code == 403
+    assert client.get("/admin/users", headers={"Authorization": f"Bearer {tok1}"}).status_code == 403
 
     # Password recovery invalidates old JWT via token_version bump
     r_rec = client.post("/auth/recover/request", json={"email": "alex99@example.com"})
@@ -108,6 +109,62 @@ def test_signup_otp_recovery_token_version_and_admin_guard(tmp_path: Path) -> No
     r_st = client.get("/admin/ptm-status", headers={"Authorization": f"Bearer {adm_tok}"})
     assert r_st.status_code == 200
     assert r_st.json()["isolation_enforced"] is True
+
+    # Admin 'ptm' can list registered users (never exposing password hashes)
+    r_users = client.get("/admin/users", headers={"Authorization": f"Bearer {adm_tok}"})
+    assert r_users.status_code == 200
+    u_payload = r_users.json()
+    assert u_payload["count"] >= 2
+    usernames = {row["username"] for row in u_payload["users"]}
+    assert "ptm" in usernames and "alex_99" in usernames
+    for row in u_payload["users"]:
+        assert "password_hash" not in row
+        assert "token_version" not in row
+    alex_row = next(row for row in u_payload["users"] if row["username"] == "alex_99")
+    assert alex_row["email"] == "alex99@example.com"
+    assert alex_row["phone"] == "+919876543211"
+
+    # Non-admin blocked from CRUD routes
+    assert client.post("/admin/users", headers={"Authorization": f"Bearer {tok2}"}, json={
+        "username": "nope_u", "email": "nope@example.com", "phone": "+919876543288", "password": "Password123!"
+    }).status_code == 403
+    assert client.delete(f"/admin/users/{alex_row['id']}", headers={"Authorization": f"Bearer {tok2}"}).status_code == 403
+
+    # Admin creates, edits, resets password (revoking old token) and deletes a user
+    adm_hdr = {"Authorization": f"Bearer {adm_tok}"}
+    r_add = client.post("/admin/users", headers=adm_hdr, json={
+        "username": "friend_one",
+        "email": "friend1@example.com",
+        "phone": "+919876543222",
+        "password": "TempPassword1!",
+        "elo_blitz": 750,
+    })
+    assert r_add.status_code == 201
+    fid = r_add.json()["id"]
+    assert r_add.json()["elo_blitz"] == 750
+    assert "password_hash" not in r_add.json()
+
+    r_edit = client.patch(f"/admin/users/{fid}", headers=adm_hdr, json={
+        "username": "friend_edited",
+        "elo_blitz": 300,  # clamped to floor 400
+        "elo_rapid": 900,
+        "new_password": "ResetPassword9!",
+    })
+    assert r_edit.status_code == 200
+    assert r_edit.json()["username"] == "friend_edited"
+    assert r_edit.json()["elo_blitz"] == 400
+    assert r_edit.json()["elo_rapid"] == 900
+    assert client.post("/auth/login", json={"identifier": "friend_edited", "password": "ResetPassword9!"}).status_code == 200
+
+    # Cannot delete admin ptm
+    ptm_row = next(row for row in u_payload["users"] if row["username"] == "ptm")
+    assert client.delete(f"/admin/users/{ptm_row['id']}", headers=adm_hdr).status_code == 400
+
+    # Deleting friend succeeds and removes row
+    r_del = client.delete(f"/admin/users/{fid}", headers=adm_hdr)
+    assert r_del.status_code == 200 and r_del.json()["deleted_id"] == fid
+    rem_names = {row["username"] for row in client.get("/admin/users", headers=adm_hdr).json()["users"]}
+    assert "friend_edited" not in rem_names
 
 
 def test_otp_lockout_and_pfp_sanitization(tmp_path: Path) -> None:

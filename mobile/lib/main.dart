@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'screens/auth_screen.dart';
 import 'screens/home_shell.dart';
 import 'services/api_client.dart';
 import 'theme.dart';
@@ -31,8 +30,13 @@ class _SheccAppState extends State<SheccApp> {
     if (_api.token != null) {
       try {
         await _api.getMe();
+      } on ApiException catch (e) {
+        // Only clear session on explicit 401 unauthorized; keep session alive when offline or waking up.
+        if (e.statusCode == 401) {
+          await _api.setToken(null);
+        }
       } catch (_) {
-        await _api.setToken(null);
+        // Transient/offline network error: preserve saved session.
       }
     }
     if (mounted) setState(() => _ready = true);
@@ -46,15 +50,10 @@ class _SheccAppState extends State<SheccApp> {
       theme: buildSheccTheme(),
       home: !_ready
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
-          : (_api.token != null
-              ? HomeShell(
-                  api: _api,
-                  onSignedOut: () => setState(() {}),
-                )
-              : AuthScreen(
-                  api: _api,
-                  onAuthenticated: () => setState(() {}),
-                )),
+          : HomeShell(
+              api: _api,
+              onSignedOut: () => setState(() {}),
+            ),
     );
   }
 }
