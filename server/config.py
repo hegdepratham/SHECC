@@ -20,6 +20,8 @@ class Settings:
     admin_phone: str
     admin_password: str
     analysis_engine_bin: Path
+    resend_api_key: str = ""
+    auto_verify_signup: bool = False
     otp_ttl_seconds: int = 600
     jwt_ttl_seconds: int = 1800
     max_pfp_bytes: int = 512 * 1024
@@ -63,4 +65,6 @@ def load_settings() -> Settings:
         admin_phone=os.getenv("SHECC_ADMIN_PHONE", "+910000000000").strip(),
         admin_password=os.getenv("SHECC_ADMIN_PASSWORD", "").strip(),
         analysis_engine_bin=eng_bin,
+        resend_api_key=os.getenv("SHECC_RESEND_API_KEY", "").strip(),
+        auto_verify_signup=os.getenv("SHECC_AUTO_VERIFY_SIGNUP", "").strip().lower() in ("1", "true", "yes"),
     )

@@ -87,6 +87,11 @@ class _AuthScreenState extends State<AuthScreen> {
         phone: _phoneCtrl.text.trim(),
         password: _passCtrl.text,
       );
+      if (res['access_token'] != null) {
+        await widget.api.setToken(res['access_token'].toString(), persist: _rememberMe);
+        widget.onAuthenticated();
+        return;
+      }
       setState(() {
         _view = _AuthView.verifyOtp;
         _info = res['message']?.toString();

@@ -344,7 +344,34 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         db.add(user)
         db.commit()
-        preview = _issue_otp(db, email, "signup_email")
+        db.refresh(user)
+
+        if cfg.auto_verify_signup:
+            user.email_verified = True
+            user.last_seen_at = utcnow()
+            db.commit()
+            token = create_access_token(user.id, user.username, user.role, user.token_version, cfg)
+            return {
+                "message": "Account created and activated.",
+                "username": username,
+                "email": email,
+                "auto_verified": True,
+                "access_token": token,
+                "user": _user_profile_dict(user),
+            }
+
+        try:
+            preview = _issue_otp(db, email, "signup_email")
+        except Exception as e:
+            # Remove ghost unverified user and unused OTP row so retry doesn't hit 409 duplicate.
+            db.execute(delete(OtpChallenge).where(OtpChallenge.target == email))
+            db.delete(user)
+            db.commit()
+            raise HTTPException(
+                status_code=503,
+                detail=f"Email OTP delivery failed: {e}",
+            ) from e
+
         resp = {
             "message": "Account created. Verify your email OTP to activate.",
             "username": username,
@@ -404,7 +431,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(e)) from e
 
         user = db.scalar(select(User).where(User.email == email))
-        preview = _issue_otp(db, email, "recover_account") if user is not None else None
+        preview = None
+        if user is not None:
+            try:
+                preview = _issue_otp(db, email, "recover_account")
+            except Exception as e:
+                raise HTTPException(status_code=503, detail=f"Email OTP delivery failed: {e}") from e
         resp = {"message": "If an account exists for that email, a recovery code has been sent."}
         if cfg.env != "prod" and preview is not None:
             resp["dev_otp_preview"] = preview

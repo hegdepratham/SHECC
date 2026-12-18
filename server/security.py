@@ -1,10 +1,12 @@
 import hashlib
 import hmac
 import io
+import json
 import re
 import secrets
 import smtplib
 import time
+import urllib.request
 import uuid
 from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
@@ -132,16 +134,41 @@ class EmailOtpDispatcher:
         self.dev_outbox: dict[str, str] = {}
 
     def send_otp(self, recipient_email: str, purpose: str, code: str) -> str | None:
+        subject = f"SHECC Security Code ({purpose})"
+        body_text = (
+            f"Your SHECC verification code is: {code}\n"
+            f"This code expires in {self.settings.otp_ttl_seconds // 60} minutes.\n"
+            "If you did not request this, ignore this email."
+        )
+
+        # Prefer HTTPS email API (works on Render free tier where outbound SMTP port 587 is blocked).
+        if self.settings.resend_api_key:
+            payload = json.dumps({
+                "from": self.settings.smtp_from or "onboarding@resend.dev",
+                "to": [recipient_email],
+                "subject": subject,
+                "text": body_text,
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                "https://api.resend.com/emails",
+                data=payload,
+                headers={
+                    "Authorization": f"Bearer {self.settings.resend_api_key}",
+                    "Content-Type": "application/json",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                if resp.status >= 400:
+                    raise RuntimeError(f"Resend API failed with HTTP {resp.status}.")
+            return None
+
         if self.settings.smtp_user and self.settings.smtp_password:
             msg = EmailMessage()
-            msg["Subject"] = f"SHECC Security Code ({purpose})"
+            msg["Subject"] = subject
             msg["From"] = self.settings.smtp_from
             msg["To"] = recipient_email
-            msg.set_content(
-                f"Your SHECC verification code is: {code}\n"
-                f"This code expires in {self.settings.otp_ttl_seconds // 60} minutes.\n"
-                "If you did not request this, ignore this email."
-            )
+            msg.set_content(body_text)
             with smtplib.SMTP(self.settings.smtp_host, self.settings.smtp_port, timeout=10) as smtp:
                 smtp.starttls()
                 smtp.login(self.settings.smtp_user, self.settings.smtp_password)
@@ -149,7 +176,10 @@ class EmailOtpDispatcher:
             return None
 
         if self.settings.env == "prod":
-            raise RuntimeError("SMTP credentials are required in prod mode to send OTP emails.")
+            raise RuntimeError(
+                "No email provider configured on server. Set SHECC_RESEND_API_KEY (recommended on Render), "
+                "or SHECC_SMTP_USER/PASSWORD, or SHECC_AUTO_VERIFY_SIGNUP=true."
+            )
 
         self.dev_outbox[f"{recipient_email}:{purpose}"] = code
         return code

@@ -96,7 +96,16 @@ class SheccApiClient {
   }
 
   Map<String, dynamic> _decode(http.Response res) {
-    final body = res.body.isEmpty ? <String, dynamic>{} : jsonDecode(res.body);
+    dynamic body;
+    if (res.body.isEmpty) {
+      body = <String, dynamic>{};
+    } else {
+      try {
+        body = jsonDecode(res.body);
+      } on FormatException {
+        body = {'detail': res.body.trim()};
+      }
+    }
     if (res.statusCode >= 200 && res.statusCode < 300) {
       return body is Map<String, dynamic> ? body : {'data': body};
     }
