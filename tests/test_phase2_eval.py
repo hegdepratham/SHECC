@@ -127,7 +127,9 @@ class TestPhase2Eval(unittest.TestCase):
     def test_cli_main_with_engine(self) -> None:
         engine_exe = ROOT_DIR / "chess_clone.exe"
         if not engine_exe.exists():
-            self.skipTest("chess_clone.exe not built")
+            engine_exe = ROOT_DIR / "chess_clone"
+        if not engine_exe.exists():
+            self.skipTest("chess_clone binary not built")
         with tempfile.TemporaryDirectory() as tmp:
             t = Path(tmp)
             pgn = t / "games.pgn"

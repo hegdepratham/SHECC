@@ -24,7 +24,9 @@ class TestPhase3Selector(unittest.TestCase):
     def test_uci_seed_deterministic_and_multipv(self) -> None:
         exe = ROOT_DIR / "chess_clone.exe"
         if not exe.exists():
-            self.skipTest("chess_clone.exe not built")
+            exe = ROOT_DIR / "chess_clone"
+        if not exe.exists():
+            self.skipTest("chess_clone binary not built")
 
         with chess.engine.SimpleEngine.popen_uci(str(exe), cwd=str(ROOT_DIR)) as eng:
             # Verify MultiPV option works natively
