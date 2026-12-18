@@ -27,6 +27,7 @@ class _HomeShellState extends State<HomeShell> {
   List<dynamic> _openChallenges = [];
   List<dynamic> _liveMatches = [];
   List<dynamic> _bots = [];
+  Map<String, dynamic>? _ptmDna;
   String _botColor = 'white';
 
   WebSocketChannel? _presenceWs;
@@ -88,6 +89,10 @@ class _HomeShellState extends State<HomeShell> {
         _bots = bots;
       });
       await _refreshChallengeData();
+      try {
+        final dna = await widget.api.getPtmDna();
+        if (mounted) setState(() => _ptmDna = dna);
+      } catch (_) {}
     } catch (_) {
       widget.onSignedOut();
     }
@@ -441,6 +446,10 @@ class _HomeShellState extends State<HomeShell> {
           ),
         ),
         const SizedBox(height: 10),
+        if (_ptmDna != null) ...[
+          _buildPtmDnaCard(),
+          const SizedBox(height: 10),
+        ],
         const Text('ptm Digital Chess Twin', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
         const SizedBox(height: 6),
         ...ptmBots.map((b) => Card(
@@ -558,10 +567,131 @@ class _HomeShellState extends State<HomeShell> {
                 ),
               ),
             ),
+            _toolTile(
+              icon: Icons.track_changes_outlined,
+              label: 'Fix My Mistakes',
+              color: SheccColors.dangerRed,
+              onTap: _launchFixMyMistakes,
+            ),
           ],
         ),
       ],
     );
+  }
+
+  Widget _buildPtmDnaCard() {
+    final dna = _ptmDna!;
+    final traits = (dna['traits'] as Map?) ?? {};
+    final fid = (dna['fidelity'] as Map?) ?? {};
+    final top1 = fid['top1_pct'];
+    final top3 = fid['top3_pct'];
+    final recElo = (dna['recent_rating'] as num?)?.round() ?? 840;
+    final games = (dna['historical_games'] as num?)?.round() ?? 0;
+
+    final aggr = ((traits['aggression'] as num?)?.toDouble() ?? 1.0) / 2.0;
+    final qTrade = (traits['q_trade_rate'] as num?)?.toDouble() ?? 0.5;
+    final castle = (traits['castle_rate'] as num?)?.toDouble() ?? 0.5;
+    final capture = ((traits['capture_rate'] as num?)?.toDouble() ?? 0.2) * 2.5;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.fingerprint, color: SheccColors.accentCyan, size: 18),
+                const SizedBox(width: 6),
+                const Expanded(
+                  child: Text('ptm Chess DNA', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: SheccColors.accentBlue.withValues(alpha: 0.22),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    '~$recElo Elo · $games g',
+                    style: const TextStyle(color: SheccColors.accentCyan, fontSize: 11, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+            if (top1 != null && top3 != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Clone Fidelity: $top1% Top-1 · $top3% Top-3 on recent holdout',
+                style: const TextStyle(fontSize: 11, color: SheccColors.textMuted),
+              ),
+            ],
+            const SizedBox(height: 10),
+            _dnaBar('Aggression', aggr, SheccColors.dangerRed),
+            _dnaBar('Queen Trades', qTrade, SheccColors.accentAmber),
+            _dnaBar('Castling', castle, SheccColors.onlineGreen),
+            _dnaBar('Captures', capture, SheccColors.accentCyan),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _dnaBar(String label, double ratio, Color color) {
+    final pct = ratio.clamp(0.05, 1.0);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 92,
+            child: Text(label, style: const TextStyle(fontSize: 11.5, color: SheccColors.textMuted)),
+          ),
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: pct,
+                minHeight: 7,
+                backgroundColor: SheccColors.bgPanel,
+                valueColor: AlwaysStoppedAnimation<Color>(color),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _launchFixMyMistakes() async {
+    try {
+      final puzzles = await widget.api.getMistakePuzzles();
+      if (!mounted) return;
+      if (puzzles.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No mistake puzzles returned by server yet.')),
+        );
+        return;
+      }
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => MatchScreen(
+            api: widget.api,
+            mode: MatchMode.puzzle,
+            title: 'Fix My Mistakes',
+            currentUser: _me!,
+            puzzles: puzzles,
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not load puzzles (push server update first): $e')),
+        );
+      }
+    }
   }
 
   void _launchBot(Map<String, dynamic> b) {

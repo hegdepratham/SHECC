@@ -17,6 +17,9 @@ from .chess_services import (
     BOT_BY_ID,
     BOT_CATALOG,
     analyze_game_moves,
+    analyze_single_position,
+    get_mistake_puzzles,
+    get_ptm_dna,
     select_bot_move,
 )
 from .config import ROOT_DIR, Settings, load_settings
@@ -81,6 +84,18 @@ class BotFinishGameIn(BaseModel):
     moves_uci: list[str]
     result: str
     termination: str = "completed"
+
+
+class AnalyzePositionIn(BaseModel):
+    fen: str = chess.STARTING_FEN
+    depth: int = 8
+
+
+class BotFeedbackIn(BaseModel):
+    bot_id: str
+    vote: str  # "like_me" | "too_strong" | "too_weak" | "blunder"
+    fen: str | None = None
+    move_uci: str | None = None
 
 
 class FriendRequestIn(BaseModel):
@@ -463,6 +478,49 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/bots")
     def list_bots() -> dict:
         return {"bots": BOT_CATALOG}
+
+    @app.get("/ptm/dna")
+    def read_ptm_dna() -> dict:
+        return get_ptm_dna()
+
+    @app.get("/ptm/mistakes")
+    def read_ptm_mistakes(limit: int = 30) -> dict:
+        puzzles = get_mistake_puzzles()[: max(1, min(50, limit))]
+        return {"count": len(puzzles), "puzzles": puzzles}
+
+    @app.post("/bots/analyze-position")
+    def analyze_position(body: AnalyzePositionIn, user: User = Depends(get_current_user)) -> dict:
+        try:
+            board = chess.Board(body.fen)
+        except Exception as e:
+            raise HTTPException(status_code=400, detail="Invalid FEN.") from e
+        depth = max(1, min(10, int(body.depth)))
+        return analyze_single_position(board, cfg.analysis_engine_bin, depth=depth)
+
+    @app.post("/bots/feedback")
+    def submit_bot_feedback(body: BotFeedbackIn, user: User = Depends(get_current_user)) -> dict:
+        if body.bot_id not in BOT_BY_ID:
+            raise HTTPException(status_code=400, detail="Unknown bot_id.")
+        valid_votes = {"like_me", "too_strong", "too_weak", "blunder"}
+        if body.vote not in valid_votes:
+            raise HTTPException(status_code=400, detail="Invalid feedback vote.")
+        try:
+            log_p = cfg.upload_dir / "bot_feedback.jsonl"
+            log_p.parent.mkdir(parents=True, exist_ok=True)
+            entry = {
+                "ts": utcnow().isoformat(),
+                "user_id": user.id,
+                "username": user.username,
+                "bot_id": body.bot_id,
+                "vote": body.vote,
+                "fen": body.fen,
+                "move_uci": body.move_uci,
+            }
+            with log_p.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(entry) + "\n")
+        except Exception:
+            pass
+        return {"ok": True, "vote": body.vote, "isolation_enforced": True}
 
     @app.post("/bots/play-move")
     def play_bot_move(body: BotMoveIn, user: User = Depends(get_current_user)) -> dict:

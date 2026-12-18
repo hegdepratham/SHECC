@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -15,6 +16,9 @@ class ApiException implements Exception {
 class SheccApiClient {
   static const String _kBaseUrlKey = 'shecc_base_url';
   static const String _kTokenKey = 'shecc_jwt_token';
+  static const FlutterSecureStorage _secureStorage = FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+  );
 
   static const String defaultProductionUrl = 'https://shecc-server.onrender.com';
 
@@ -31,7 +35,27 @@ class SheccApiClient {
     } else {
       baseUrl = defaultProductionUrl;
     }
-    token = prefs.getString(_kTokenKey);
+    String? secureToken;
+    try {
+      secureToken = await _secureStorage.read(key: _kTokenKey);
+    } catch (_) {
+      secureToken = null;
+    }
+    final legacyToken = prefs.getString(_kTokenKey);
+    if ((secureToken == null || secureToken.isEmpty) &&
+        legacyToken != null &&
+        legacyToken.isNotEmpty) {
+      token = legacyToken;
+      try {
+        await _secureStorage.write(key: _kTokenKey, value: legacyToken);
+        await prefs.remove(_kTokenKey);
+      } catch (_) {}
+    } else {
+      token = secureToken;
+      if (legacyToken != null) {
+        await prefs.remove(_kTokenKey);
+      }
+    }
   }
 
   Future<void> setBaseUrl(String url) async {
@@ -42,12 +66,17 @@ class SheccApiClient {
 
   Future<void> setToken(String? newToken) async {
     token = newToken;
-    final prefs = await SharedPreferences.getInstance();
-    if (newToken == null) {
-      await prefs.remove(_kTokenKey);
-    } else {
-      await prefs.setString(_kTokenKey, newToken);
+    try {
+      if (newToken == null) {
+        await _secureStorage.delete(key: _kTokenKey);
+      } else {
+        await _secureStorage.write(key: _kTokenKey, value: newToken);
+      }
+    } catch (_) {
+      // Headless widget/unit tests without platform Keystore channel fall back cleanly.
     }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kTokenKey);
   }
 
   String? resolveUrl(String? relPath) {
@@ -225,6 +254,33 @@ class SheccApiClient {
 
   Future<Map<String, dynamic>> reviewGame(String gameId) =>
       _post('/games/$gameId/review', {});
+
+  // ---------------- ptm Digital Twin & Training ----------------
+  Future<Map<String, dynamic>> getPtmDna() => _get('/ptm/dna', auth: false);
+
+  Future<List<dynamic>> getMistakePuzzles({int limit = 30}) async {
+    final r = await _get('/ptm/mistakes?limit=$limit', auth: false);
+    return (r['puzzles'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> analyzePosition({
+    required String fen,
+    int depth = 8,
+  }) =>
+      _post('/bots/analyze-position', {'fen': fen, 'depth': depth});
+
+  Future<Map<String, dynamic>> sendBotFeedback({
+    required String botId,
+    required String vote,
+    String? fen,
+    String? moveUci,
+  }) =>
+      _post('/bots/feedback', {
+        'bot_id': botId,
+        'vote': vote,
+        'fen': ?fen,
+        'move_uci': ?moveUci,
+      });
 
   // ---------------- WebSockets ----------------
   String _wsBase() {

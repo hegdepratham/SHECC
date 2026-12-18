@@ -24,6 +24,7 @@ from feedback_calibrator import (  # noqa: E402
     get_calibrated_selector_params,
     record_user_feedback,
 )
+from mistake_trainer import evaluate_puzzle_attempt, load_puzzles, save_puzzles  # noqa: E402
 from move_selector import PersonalityMoveSelector, SelectorConfig  # noqa: E402
 
 
@@ -127,7 +128,65 @@ class TestPhase7V3(unittest.TestCase):
 
         cal = get_calibrated_selector_params({"avg_rating": 820.0, "temperature": 55.0}, st3)
         self.assertEqual(cal["depth"], 6)
-        self.assertEqual(cal["multipv"], 8)
+        self.assertEqual(cal["multipv"], 10)
+
+    def test_advantage_consolidation_blocks_160cp_check_trap(self) -> None:
+        # Up a full piece/exchange (+260 cp), flashy check loses 160 cp -> must be suppressed
+        b = chess.Board("4k3/8/8/3b4/2B5/4N3/4P3/4K3 w - - 0 32")
+        legal = list(b.legal_moves)
+        solid_mv = chess.Move.from_uci("c4d5").uci()
+        reckless_mv = chess.Move.from_uci("c4b5").uci()
+        cp_by_uci = {
+            solid_mv: 260.0,
+            "e3d5": 250.0,
+            reckless_mv: 100.0,  # 160 cp loss
+        }
+        weights = [2.24, 2.46, 2.20, 2.11, 1.24, 1.82] + [0.0] * (len(FEATURE_NAMES) - 6)
+        sel = PersonalityMoveSelector(weights, {})
+        res = sel.score_moves(
+            b,
+            ply=64,
+            config=SelectorConfig(
+                mode="clone",
+                clone_strength=100,
+                deterministic=False,
+                imitate_mistakes=True,
+                tau_cp_override=54.8,
+                max_cp_loss_guardrail=155.0,
+            ),
+            cp_by_uci=cp_by_uci,
+        )
+        reckless_prob = next(c.combined_prob for c in res.candidates if c.uci == reckless_mv)
+        self.assertLess(reckless_prob, 1e-3)
+
+    def test_mistake_trainer_puzzle_roundtrip_and_grading(self) -> None:
+        pz = {
+            "id": "m_test_1",
+            "fen": chess.Board().fen(),
+            "turn": "white",
+            "phase": "opening",
+            "played_uci": "g2g4",
+            "played_san": "g4",
+            "best_uci": "e2e4",
+            "best_san": "e4",
+            "cp_loss": 210.0,
+            "best_cp": 25.0,
+            "played_cp": -185.0,
+            "opponent": "tester",
+            "date": "2026.12.18",
+            "solved": False,
+        }
+        res_ok = evaluate_puzzle_attempt(pz, "e2e4")
+        res_bad = evaluate_puzzle_attempt(pz, "g2g4")
+        self.assertTrue(res_ok["correct"])
+        self.assertFalse(res_bad["correct"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "puzzles.json"
+            save_puzzles(p, [pz])
+            loaded = load_puzzles(p)
+            self.assertEqual(len(loaded), 1)
+            self.assertEqual(loaded[0]["best_uci"], "e2e4")
 
         t_book = estimate_human_think_seconds(4, True, {"e2e4": 30.0, "d2d4": 25.0})
         t_complex = estimate_human_think_seconds(34, False, {"a1d1": 50.0, "c2c4": 40.0})

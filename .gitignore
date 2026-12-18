@@ -20,6 +20,7 @@ venv/
 data/*.pgn
 data/profiles/
 data/profile_history/
+data/feedback_state.json
 
 # Secrets, local dev DBs & user uploads
 .env

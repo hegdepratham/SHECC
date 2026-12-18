@@ -38,12 +38,12 @@ Deploy from your GitHub repo (`https://github.com/hegdepratham/SHECC`) using the
   2. Paste the exact same environment variables. Render automatically binds `$PORT`.
 - **Local Wi-Fi Test (Optional):**
   ```powershell
-  C:\Users\hegde\AppData\Local\Python\bin\python.exe -m uvicorn server.main:app --host 0.0.0.0 --port 8000
+  python -m uvicorn server.main:app --host 0.0.0.0 --port 8000
   ```
   Then tap the server icon on the APK login screen and enter `http://<YOUR_PC_LAN_IP>:8000` (or `http://10.0.2.2:8000` on Android Emulator).
 
-## 5. Share `SHECC_Mobile.apk` & `SHECC.exe` Free on GitHub
+## 5. Share `Shecc_Mobile.apk` & `Shecc.exe` Free on GitHub
 1. Do **not** commit `.env` or local `.db` files (already excluded in `.gitignore`).
 2. Create a GitHub Release on your repository and upload:
-   - `SHECC_Mobile.apk` (Android app)
-   - `SHECC.exe` (Windows Desktop Studio)
+   - `Shecc_Mobile.apk` (Android app)
+   - `Shecc.exe` (Windows Desktop Studio)

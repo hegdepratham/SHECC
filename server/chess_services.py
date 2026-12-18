@@ -28,12 +28,13 @@ BOT_CATALOG: list[dict] = [
     {
         "bot_id": "ptm_clone",
         "name": "ptm (Clone Twin)",
-        "target_elo": 800,
+        "target_elo": 840,
         "category": "clone",
-        "description": "Imitates ptm's openings, aggressive style & human risks. Strictly read-only.",
+        "description": "Imitates ptm's recent Chess.com + Lichess style with advantage-consolidation guardrails. Read-only.",
         "play_mode": "clone",
-        "depth": 4,
-        "tau_cp": 57.0,
+        "depth": 5,
+        "tau_cp": 54.8,
+        "multipv": 8,
     },
     {
         "bot_id": "ptm_stronger",
@@ -42,8 +43,9 @@ BOT_CATALOG: list[dict] = [
         "category": "clone",
         "description": "Keeps ptm's repertoire and style while cutting avoidable blunders.",
         "play_mode": "stronger_self",
-        "depth": 5,
+        "depth": 6,
         "tau_cp": 22.0,
+        "multipv": 8,
     },
     {"bot_id": "engine_200", "name": "Sparky 200", "target_elo": 200, "category": "ladder", "description": "Total beginner bot", "depth": 1, "tau_cp": 260.0, "multipv": 10},
     {"bot_id": "engine_500", "name": "Breeze 500", "target_elo": 500, "category": "ladder", "description": "Novice tactical learner", "depth": 2, "tau_cp": 185.0, "multipv": 8},
@@ -76,6 +78,8 @@ def _load_readonly_ptm_book() -> dict[str, Counter[str]]:
 
 
 _READONLY_PTM_BOOK: dict[str, Counter[str]] | None = None
+_READONLY_PTM_DNA: dict | None = None
+_READONLY_MISTAKES: list[dict] | None = None
 
 
 def get_readonly_ptm_book() -> dict[str, Counter[str]]:
@@ -83,6 +87,82 @@ def get_readonly_ptm_book() -> dict[str, Counter[str]]:
     if _READONLY_PTM_BOOK is None:
         _READONLY_PTM_BOOK = _load_readonly_ptm_book()
     return _READONLY_PTM_BOOK
+
+
+def get_ptm_dna() -> dict:
+    """Return read-only style traits, recent Elo & chronological holdout clone fidelity."""
+    global _READONLY_PTM_DNA
+    if _READONLY_PTM_DNA is not None:
+        return _READONLY_PTM_DNA
+
+    style_p = ROOT_DIR / "data" / "style_profile.json"
+    style = json.loads(style_p.read_text(encoding="utf-8")) if style_p.exists() else {}
+
+    top1 = None
+    top3 = None
+    eval_positions = 0
+    report_p = ROOT_DIR / "reports" / "phase4_context.json"
+    if report_p.exists():
+        try:
+            rep = json.loads(report_p.read_text(encoding="utf-8"))
+            im = (
+                rep.get("splits", {})
+                .get("chrono", {})
+                .get("selector", {})
+                .get("clone_context", {})
+                .get("imitation", {})
+            )
+            if "top1_accuracy" in im:
+                top1 = round(float(im["top1_accuracy"]) * 100.0, 1)
+            if "top3_accuracy" in im:
+                top3 = round(float(im["top3_accuracy"]) * 100.0, 1)
+            eval_positions = int(im.get("positions", 0) or 0)
+        except Exception:
+            pass
+
+    stats = style.get("stats", {})
+    _READONLY_PTM_DNA = {
+        "player_name": style.get("player_name", "ptm"),
+        "historical_games": int(style.get("historical_games", style.get("games_analyzed", 0)) or 0),
+        "recent_games": int(style.get("recent_games", 0) or 0),
+        "recent_rating": round(float(style.get("recent_rating", 800.0)), 1),
+        "overall_rating": round(float(style.get("overall_rating", 800.0)), 1),
+        "estimated_acpl": round(float(style.get("estimated_acpl", 95.0)), 1),
+        "friend_share_pct": round(float(style.get("friend_share_pct", 0.0)), 2),
+        "source_counts": style.get("source_counts", {}),
+        "traits": {
+            "aggression": round(float(style.get("aggression", 1.0)), 3),
+            "trade_bias": round(float(style.get("trade_bias", 1.0)), 3),
+            "castling_bonus": round(float(style.get("castling_bonus", 1.0)), 3),
+            "capture_rate": round(float(stats.get("capture_rate", 0.2)), 3),
+            "check_rate": round(float(stats.get("check_rate", 0.07)), 3),
+            "castle_rate": round(float(stats.get("castle_rate", 0.5)), 3),
+            "q_trade_rate": round(float(stats.get("q_trade_rate", 0.45)), 3),
+        },
+        "fidelity": {
+            "top1_pct": top1,
+            "top3_pct": top3,
+            "positions": eval_positions,
+        },
+    }
+    return _READONLY_PTM_DNA
+
+
+def get_mistake_puzzles() -> list[dict]:
+    """Return read-only Fix-My-Mistakes puzzles mined from ptm's recent games."""
+    global _READONLY_MISTAKES
+    if _READONLY_MISTAKES is not None:
+        return _READONLY_MISTAKES
+    p = ROOT_DIR / "data" / "mistake_puzzles.json"
+    if not p.exists():
+        _READONLY_MISTAKES = []
+        return _READONLY_MISTAKES
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        _READONLY_MISTAKES = list(data.get("puzzles", []))
+    except Exception:
+        _READONLY_MISTAKES = []
+    return _READONLY_MISTAKES
 
 
 def _open_uci_engine(engine_bin: Path) -> chess.engine.SimpleEngine:
@@ -145,18 +225,34 @@ def select_bot_move(
                     if cp is not None:
                         cp_by_uci[pv[0].uci()] = float(cp)
 
+    rationale = ""
     if spec["category"] == "clone":
-        sel = PersonalityMoveSelector(DEFAULT_WEIGHTS_17, get_readonly_ptm_book())
+        book = get_readonly_ptm_book()
+        sel = PersonalityMoveSelector(DEFAULT_WEIGHTS_17, book)
         pm = spec["play_mode"]
         cfg = SelectorConfig(
             mode=pm,
             clone_strength=100,
             deterministic=(seed is not None),
             seed=seed or 42,
+            engine_depth=int(spec.get("depth", 5)),
             imitate_mistakes=(pm == "clone"),
+            tau_cp_override=float(spec.get("tau_cp", 54.8)),
+            max_cp_loss_guardrail=155.0 if pm == "clone" else 70.0,
+            inaccuracy_nudge=0.10 if pm == "clone" else 0.0,
         )
         res = sel.score_moves(board, ply, cfg, cp_by_uci=cp_by_uci, rng=rng)
         mv = res.selected_move
+        chosen = next((c for c in res.candidates if c.uci == mv.uci()), None)
+        book_cnt = int(book.get(four_field_fen(board), {}).get(mv.uci(), 0))
+        if book_cnt > 0:
+            rationale = f"You played {board.san(mv)} in {book_cnt} real games here"
+        elif chosen is not None and chosen.cp_loss is not None and chosen.cp_loss <= 15.0:
+            rationale = f"{spec['name']}: top tactical fit ({chosen.combined_prob * 100:.0f}% match)"
+        elif chosen is not None and chosen.cp_loss is not None:
+            rationale = f"{spec['name']}: human-style option ({chosen.cp_loss:.0f} cp delta)"
+        else:
+            rationale = f"{spec['name']}: personality heuristic"
     else:
         if not cp_by_uci:
             mv = rng.choice(legal)
@@ -173,12 +269,61 @@ def select_bot_move(
                 if r <= acc:
                     mv = cand
                     break
+        rationale = f"{spec['name']} (depth {spec['depth']})"
+
+    # White-POV centipawns for consistent mobile eval display
+    chosen_cp_side = cp_by_uci.get(mv.uci())
+    eval_cp_white = None
+    if chosen_cp_side is not None:
+        eval_cp_white = float(chosen_cp_side if board.turn == chess.WHITE else -chosen_cp_side)
 
     return {
         "bot_id": bot_id,
         "uci": mv.uci(),
         "san": board.san(mv),
         "target_elo": spec["target_elo"],
+        "rationale": rationale,
+        "eval_cp": round(eval_cp_white, 1) if eval_cp_white is not None else None,
+    }
+
+
+def analyze_single_position(board: chess.Board, engine_bin: Path, depth: int = 8) -> dict:
+    """Stateless live position analysis returning White-POV centipawns + best move."""
+    legal = list(board.legal_moves)
+    if not legal:
+        cp = 0.0
+        if board.is_checkmate():
+            cp = -10000.0 if board.turn == chess.WHITE else 10000.0
+        return {"eval_cp": cp, "best_uci": None, "best_san": None, "depth": 0}
+
+    if engine_bin.exists():
+        try:
+            with _open_uci_engine(engine_bin) as eng:
+                _configure_clean_engine(eng)
+                info = eng.analyse(board, chess.engine.Limit(depth=depth))
+                pv = info.get("pv", [])
+                sc = info.get("score")
+                if pv and sc is not None:
+                    best_mv = pv[0]
+                    cp_w = float(sc.pov(chess.WHITE).score(mate_score=10000) or 0.0)
+                    return {
+                        "eval_cp": round(cp_w, 1),
+                        "best_uci": best_mv.uci(),
+                        "best_san": board.san(best_mv),
+                        "depth": int(info.get("depth", depth)),
+                    }
+        except Exception:
+            pass
+
+    # Material fallback if binary missing
+    vals = {chess.PAWN: 100, chess.KNIGHT: 320, chess.BISHOP: 330, chess.ROOK: 500, chess.QUEEN: 900}
+    mat_w = sum(vals[p] * (len(board.pieces(p, chess.WHITE)) - len(board.pieces(p, chess.BLACK))) for p in vals)
+    best_mv = legal[0]
+    return {
+        "eval_cp": round(float(mat_w), 1),
+        "best_uci": best_mv.uci(),
+        "best_san": board.san(best_mv),
+        "depth": 0,
     }
 
 

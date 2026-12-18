@@ -24,8 +24,8 @@ def default_feedback_state() -> dict:
     return {
         "schema_version": CALIBRATION_SCHEMA_VERSION,
         "temp_offset_cp": 0.0,
-        "guardrail_cp": 205.0,
-        "inaccuracy_nudge": 0.14,
+        "guardrail_cp": 155.0,
+        "inaccuracy_nudge": 0.10,
         "total_games_evaluated": 0,
         "feedback_counts": {
             "played_like_me": 0,
@@ -49,6 +49,8 @@ def load_feedback_state(path: Path) -> dict:
             if k in loaded:
                 base[k] = float(loaded[k])
         base["total_games_evaluated"] = int(loaded.get("total_games_evaluated", 0))
+        if base["total_games_evaluated"] == 0 and base["guardrail_cp"] >= 200.0:
+            base["guardrail_cp"] = 155.0
         if isinstance(loaded.get("feedback_counts"), dict):
             for fk in base["feedback_counts"]:
                 base["feedback_counts"][fk] = int(loaded["feedback_counts"].get(fk, 0))
@@ -71,9 +73,9 @@ def get_calibrated_selector_params(style_dict: dict, feedback_state: dict) -> di
     base_tau = float(style_dict.get("temperature", _clamp(target_acpl * 0.58, 16.0, 75.0)))
 
     temp_off = float(feedback_state.get("temp_offset_cp", 0.0))
-    tau_cp = _clamp(base_tau + temp_off, 16.0, 95.0)
-    guardrail_cp = _clamp(feedback_state.get("guardrail_cp", 205.0), 130.0, 270.0)
-    inaccuracy_nudge = _clamp(feedback_state.get("inaccuracy_nudge", 0.14), 0.0, 0.35)
+    tau_cp = _clamp(base_tau + temp_off, 16.0, 82.0)
+    guardrail_cp = _clamp(feedback_state.get("guardrail_cp", 155.0), 105.0, 220.0)
+    inaccuracy_nudge = _clamp(feedback_state.get("inaccuracy_nudge", 0.10), 0.0, 0.25)
 
     return {
         "tau_cp": round(tau_cp, 1),
@@ -82,7 +84,7 @@ def get_calibrated_selector_params(style_dict: dict, feedback_state: dict) -> di
         "target_rating": round(target_rating, 1),
         "target_acpl": round(target_acpl, 1),
         "depth": 6,
-        "multipv": 8,
+        "multipv": 10,
     }
 
 

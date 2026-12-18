@@ -49,6 +49,7 @@ from feedback_calibrator import (  # noqa: E402
     save_feedback_state,
 )
 from memory_explain import HistoricalMemoryIndex, explain_move_decision, format_explanation_text  # noqa: E402
+from mistake_trainer import evaluate_puzzle_attempt, load_puzzles, save_puzzles  # noqa: E402
 from move_selector import PersonalityMoveSelector, SelectorConfig, get_engine_candidate_scores  # noqa: E402
 from profile_history import (  # noqa: E402
     apply_imported_bundle,
@@ -88,6 +89,7 @@ USER_PGN_PATH = USER_DATA_DIR / "my_games.pgn"
 PLAYED_PGN = USER_DATA_DIR / "played_games.pgn"
 USER_HISTORY_DIR = USER_DATA_DIR / "profile_history"
 USER_FEEDBACK_JSON = USER_DATA_DIR / "feedback_state.json"
+USER_PUZZLES_JSON = USER_DATA_DIR / "mistake_puzzles.json"
 
 DEFAULT_POLICY_WEIGHTS_17 = [
     2.24, 2.46, 2.20, 2.11, 1.24, 1.82, 0.74, 0.51, -0.12, 1.00, -0.63,
@@ -272,7 +274,18 @@ class ChessCloneApp:
         self.root = root
         self.root.title("Shecc — Play, Analysis & Digital Chess Twin")
         self.root.configure(bg=BG_MAIN)
-        self.root.minsize(1040, 720)
+        self.root.resizable(True, True)
+        self.root.minsize(820, 520)
+        sw = max(900, self.root.winfo_screenwidth())
+        sh = max(600, self.root.winfo_screenheight())
+        win_w = min(1240, sw - 70)
+        win_h = min(800, sh - 80)
+        pos_x = max(12, (sw - win_w) // 2)
+        pos_y = max(12, (sh - win_h) // 2)
+        self.root.geometry(f"{win_w}x{win_h}+{pos_x}+{pos_y}")
+        self._is_fullscreen = False
+        self.root.bind("<F11>", self._toggle_fullscreen)
+        self.root.bind("<Map>", self._on_window_restore)
         icon_p = BUNDLE_DIR / "assets" / "shecc_icon.png"
         if icon_p.exists():
             try:
@@ -298,6 +311,9 @@ class ChessCloneApp:
         self.aggression = 1.0
         self.include_local_in_profile_var = tk.BooleanVar(value=False)
         self.feedback_state = load_feedback_state(self._feedback_path())
+        self.puzzles: list[dict] = self._load_or_init_puzzles()
+        self.puzzle_idx = 0
+        self.puzzle_solved_current = False
         self.bot_rng = random.Random()
         self._refresh_profile_metadata()
 
@@ -372,6 +388,32 @@ class ChessCloneApp:
         if getattr(self, "active_profile_id", "ptm") == "ptm":
             return USER_FEEDBACK_JSON
         return self._profile_paths()["dir"] / "feedback_state.json"
+
+    def _load_or_init_puzzles(self) -> list[dict]:
+        pzs = load_puzzles(USER_PUZZLES_JSON)
+        if pzs:
+            return pzs
+        bundled = BUNDLE_DIR / "data" / "mistake_puzzles.json"
+        if bundled.exists():
+            return load_puzzles(bundled)
+        return []
+
+    def _get_clone_fidelity_metrics(self) -> tuple[float, float] | None:
+        rep_p = _resolve_data_file("reports/phase4_context.json")
+        if not rep_p.exists():
+            return None
+        try:
+            rep = json.loads(rep_p.read_text(encoding="utf-8"))
+            sp = rep.get("splits", {}).get("chrono") or rep.get("splits", {}).get("random") or {}
+            p3 = sp.get("phase3_modes", {}).get("modes", {}).get("clone_context", {}).get("imitation", {})
+            if p3.get("top1_accuracy") is not None and p3.get("top3_accuracy") is not None:
+                return round(float(p3["top1_accuracy"]) * 100.0, 1), round(float(p3["top3_accuracy"]) * 100.0, 1)
+            ctx = sp.get("imitation_baselines", {}).get("context_policy", {}).get("overall", {})
+            if ctx.get("top1_accuracy") is not None and ctx.get("top3_accuracy") is not None:
+                return round(float(ctx["top1_accuracy"]) * 100.0, 1), round(float(ctx["top3_accuracy"]) * 100.0, 1)
+        except Exception:
+            pass
+        return None
 
     def _profile_paths(self) -> dict[str, Path]:
         if getattr(self, "active_profile_id", "ptm") == "ptm":
@@ -507,6 +549,11 @@ class ChessCloneApp:
             borderwidth=0, font=("Segoe UI", 10, "bold"), padding=(14, 9)
         )
         style.map("Amber.TButton", background=[("active", "#d97706")])
+        style.configure(
+            "Rose.TButton", background="#be123c", foreground="#ffffff",
+            borderwidth=0, font=("Segoe UI", 10, "bold"), padding=(14, 9)
+        )
+        style.map("Rose.TButton", background=[("active", "#e11d48")])
         style.configure(
             "Pill.TButton", background=BG_ELEVATED, foreground=FG_MUTED,
             borderwidth=0, font=("Segoe UI", 8, "bold"), padding=(8, 5)
@@ -655,110 +702,227 @@ class ChessCloneApp:
         tab = tk.Frame(self.hub_body, bg=BG_MAIN)
         self.hub_tabs["play"] = tab
 
-        # Top Hero: Play vs Recent Twin (Bots & Play on one clean studio card)
+        # Top Studio Split: Left Interactive Visual Preview Board + Right Play Config
         hero_outer = self._make_section_card(
             tab,
-            "Play vs Shecc Twin (Recent Me)",
-            "Calibrated to your latest Chess.com + Lichess games with depth-6 tactical guardrails & natural inaccuracies.",
-            accent=ACCENT,
+            "Play vs Shecc Twin",
+            "Live calibrated recent-me bot with depth-6 consolidation guardrails and natural think pacing.",
+            accent=ACCENT, pad_y=12
         )
-        hero_outer.pack(fill=tk.X, pady=(0, 14))
+        hero_outer.pack(fill=tk.X, pady=(0, 12))
         hero = hero_outer._inner  # type: ignore[attr-defined]
 
-        cols = tk.Frame(hero, bg=BG_CARD)
-        cols.pack(fill=tk.X, pady=(2, 10))
-        cols.columnconfigure(0, weight=1, uniform="playcol")
-        cols.columnconfigure(1, weight=1, uniform="playcol")
+        split = tk.Frame(hero, bg=BG_CARD)
+        split.pack(fill=tk.X)
+        split.columnconfigure(0, weight=0)
+        split.columnconfigure(1, weight=1)
 
-        c_left = tk.Frame(cols, bg=BG_ELEVATED, padx=14, pady=12, highlightthickness=1, highlightbackground=BORDER_SUBTLE)
-        c_left.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        # Visual Preview Column (Interactive 8x8 Mini-Board + Theme Swatches)
+        vis_col = tk.Frame(split, bg=BG_ELEVATED, padx=10, pady=10, highlightthickness=1, highlightbackground=BORDER_SUBTLE)
+        vis_col.grid(row=0, column=0, sticky="nsw", padx=(0, 12))
+        self.preview_board_canvas = tk.Canvas(vis_col, width=192, height=192, bg=BG_INPUT, highlightthickness=1, highlightbackground=BORDER_SUBTLE)
+        self.preview_board_canvas.pack()
+        self.preview_swatch_row = tk.Frame(vis_col, bg=BG_ELEVATED)
+        self.preview_swatch_row.pack(fill=tk.X, pady=(8, 0))
+        self._build_theme_swatch_strip(self.preview_swatch_row, bg=BG_ELEVATED)
 
-        r_side = tk.Frame(c_left, bg=BG_ELEVATED)
+        # Setup Controls Column
+        ctrl_col = tk.Frame(split, bg=BG_ELEVATED, padx=14, pady=12, highlightthickness=1, highlightbackground=BORDER_SUBTLE)
+        ctrl_col.grid(row=0, column=1, sticky="nsew")
+
+        r_side = tk.Frame(ctrl_col, bg=BG_ELEVATED)
         r_side.pack(fill=tk.X, pady=(0, 8))
-        tk.Label(r_side, text="Play As:", bg=BG_ELEVATED, fg=FG_MUTED, font=("Segoe UI", 9, "bold"), width=13, anchor="w").pack(side=tk.LEFT)
-        ttk.Radiobutton(r_side, text="White", variable=self.human_color_var, value="white").pack(side=tk.LEFT, padx=6)
-        ttk.Radiobutton(r_side, text="Black", variable=self.human_color_var, value="black").pack(side=tk.LEFT, padx=6)
+        tk.Label(r_side, text="Side:", bg=BG_ELEVATED, fg=FG_MUTED, font=("Segoe UI", 9, "bold"), width=11, anchor="w").pack(side=tk.LEFT)
+        ttk.Radiobutton(
+            r_side, text="♔ White", variable=self.human_color_var, value="white",
+            command=self._draw_preview_board
+        ).pack(side=tk.LEFT, padx=(0, 10))
+        ttk.Radiobutton(
+            r_side, text="♚ Black", variable=self.human_color_var, value="black",
+            command=self._draw_preview_board
+        ).pack(side=tk.LEFT)
+        make_info_badge(r_side, "Preview board flips automatically to show your starting view.", bg=BG_ELEVATED).pack(side=tk.RIGHT)
 
-        r_persona = tk.Frame(c_left, bg=BG_ELEVATED)
+        r_persona = tk.Frame(ctrl_col, bg=BG_ELEVATED)
         r_persona.pack(fill=tk.X, pady=(0, 8))
-        tk.Label(r_persona, text="Persona:", bg=BG_ELEVATED, fg=FG_MUTED, font=("Segoe UI", 9, "bold"), width=13, anchor="w").pack(side=tk.LEFT)
-        ttk.Radiobutton(r_persona, text="Clone", variable=self.bot_play_mode_var, value="clone", command=self._on_bot_mode_selected).pack(side=tk.LEFT, padx=4)
-        ttk.Radiobutton(r_persona, text="Stronger Self", variable=self.bot_play_mode_var, value="stronger_self", command=self._on_bot_mode_selected).pack(side=tk.LEFT, padx=4)
-        ttk.Radiobutton(r_persona, text="Engine", variable=self.bot_play_mode_var, value="engine", command=self._on_bot_mode_selected).pack(side=tk.LEFT, padx=4)
+        tk.Label(r_persona, text="Persona:", bg=BG_ELEVATED, fg=FG_MUTED, font=("Segoe UI", 9, "bold"), width=11, anchor="w").pack(side=tk.LEFT)
+        ttk.Radiobutton(r_persona, text="🎭 Clone", variable=self.bot_play_mode_var, value="clone", command=self._on_bot_mode_selected).pack(side=tk.LEFT, padx=(0, 8))
+        ttk.Radiobutton(r_persona, text="🛡 Coach", variable=self.bot_play_mode_var, value="stronger_self", command=self._on_bot_mode_selected).pack(side=tk.LEFT, padx=(0, 8))
+        ttk.Radiobutton(r_persona, text="⚙ Engine", variable=self.bot_play_mode_var, value="engine", command=self._on_bot_mode_selected).pack(side=tk.LEFT)
 
-        r_str = tk.Frame(c_left, bg=BG_ELEVATED)
-        r_str.pack(fill=tk.X)
-        tk.Label(r_str, text="Clone Weight:", bg=BG_ELEVATED, fg=FG_MUTED, font=("Segoe UI", 9, "bold"), width=13, anchor="w").pack(side=tk.LEFT)
+        r_str = tk.Frame(ctrl_col, bg=BG_ELEVATED)
+        r_str.pack(fill=tk.X, pady=(0, 6))
+        tk.Label(r_str, text="DNA Weight:", bg=BG_ELEVATED, fg=FG_MUTED, font=("Segoe UI", 9, "bold"), width=11, anchor="w").pack(side=tk.LEFT)
         tk.Scale(
             r_str, from_=0, to=100, orient=tk.HORIZONTAL, variable=self.clone_strength_var,
-            bg=BG_ELEVATED, fg=FG_TEXT, troughcolor=BG_INPUT, highlightthickness=0, length=180, showvalue=True
+            bg=BG_ELEVATED, fg=FG_TEXT, troughcolor=BG_INPUT, highlightthickness=0, length=200, showvalue=True
         ).pack(side=tk.LEFT, fill=tk.X, expand=True)
 
-        c_right = tk.Frame(cols, bg=BG_ELEVATED, padx=14, pady=12, highlightthickness=1, highlightbackground=BORDER_SUBTLE)
-        c_right.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
-
-        t1 = tk.Frame(c_right, bg=BG_ELEVATED)
-        t1.pack(fill=tk.X, pady=3)
+        t_grid = tk.Frame(ctrl_col, bg=BG_ELEVATED)
+        t_grid.pack(fill=tk.X, pady=(2, 10))
         ttk.Checkbutton(
-            t1, text="Imitate Recent Mistakes (no free queen drops)",
-            variable=self.imitate_mistakes_var, command=self._apply_engine_style_options
-        ).pack(side=tk.LEFT)
-        make_info_badge(t1, "Uses calibrated inaccuracies matching your recent Elo while guarding winning endgames against absurd hangs.", bg=BG_ELEVATED).pack(side=tk.RIGHT)
-
-        t2 = tk.Frame(c_right, bg=BG_ELEVATED)
-        t2.pack(fill=tk.X, pady=3)
-        ttk.Checkbutton(t2, text="Natural Human Think Pacing (0.4s – 2.7s)", variable=self.human_pacing_var).pack(side=tk.LEFT)
-        make_info_badge(t2, "Adds realistic think pauses so book moves and tricky decisions don't play instantaneously.", bg=BG_ELEVATED).pack(side=tk.RIGHT)
-
-        t3 = tk.Frame(c_right, bg=BG_ELEVATED)
-        t3.pack(fill=tk.X, pady=3)
-        ttk.Checkbutton(t3, text="Lock Board Orientation to My Side", variable=self.lock_board_var).pack(side=tk.LEFT)
-        make_info_badge(t3, "Keeps your chosen side anchored at the bottom.", bg=BG_ELEVATED).pack(side=tk.RIGHT)
+            t_grid, text="Recent Mistakes", variable=self.imitate_mistakes_var, command=self._apply_engine_style_options
+        ).pack(side=tk.LEFT, padx=(0, 12))
+        ttk.Checkbutton(t_grid, text="Human Pacing", variable=self.human_pacing_var).pack(side=tk.LEFT, padx=(0, 12))
+        ttk.Checkbutton(t_grid, text="Lock Side", variable=self.lock_board_var).pack(side=tk.LEFT)
 
         ttk.Button(
-            hero, text="Start Match vs ptm Twin  →", style="Green.TButton",
+            ctrl_col, text="▶   Play vs ptm Twin", style="Green.TButton",
             command=lambda: self.launch_mode("bot")
-        ).pack(fill=tk.X, pady=(4, 0))
+        ).pack(side=tk.BOTTOM, fill=tk.X)
 
-        # Bottom Dual Lab Row: Analysis Board + Board Editor in same Tab 1
+        # Bottom Visual Lab Tiles (Analysis + Board Editor + Fix My Mistakes in same Tab 1)
         lab_row = tk.Frame(tab, bg=BG_MAIN)
         lab_row.pack(fill=tk.BOTH, expand=True)
         lab_row.columnconfigure(0, weight=1, uniform="labcol")
         lab_row.columnconfigure(1, weight=1, uniform="labcol")
+        lab_row.columnconfigure(2, weight=1, uniform="labcol")
         lab_row.rowconfigure(0, weight=1)
 
         an_outer = self._make_section_card(
             lab_row,
-            "Analysis & Move Memory",
-            "Inspect positions with live multi-PV engine eval, best-move arrow, and historical position lookup.",
-            accent=ACCENT_BLUE, pad_y=14
+            "Analysis & Memory",
+            "Live eval bar, best arrows & position history.",
+            accent=ACCENT_BLUE, pad_y=12
         )
-        an_outer.grid(row=0, column=0, sticky="nsew", padx=(0, 7))
+        an_outer.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
         an = an_outer._inner  # type: ignore[attr-defined]
-        ttk.Checkbutton(an, text="Show All Cell Labels (a1–h8)", variable=self.show_all_coords_var).pack(anchor="w", pady=2)
-        ttk.Checkbutton(an, text="Show Move & Right-Drag Arrows", variable=self.show_arrows_var).pack(anchor="w", pady=2)
+        an_top = tk.Frame(an, bg=BG_CARD)
+        an_top.pack(fill=tk.X, pady=(0, 8))
+        an_ico = tk.Canvas(an_top, width=54, height=46, bg=BG_INPUT, highlightthickness=1, highlightbackground=BORDER_SUBTLE)
+        an_ico.pack(side=tk.LEFT, padx=(0, 12))
+        self._draw_lab_icon(an_ico, "analysis")
+        an_toggles = tk.Frame(an_top, bg=BG_CARD)
+        an_toggles.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        ttk.Checkbutton(an_toggles, text="All Cell Labels (a1–h8)", variable=self.show_all_coords_var).pack(anchor="w")
+        ttk.Checkbutton(an_toggles, text="Arrows & Right-Drag", variable=self.show_arrows_var).pack(anchor="w")
         ttk.Button(
             an, text="Open Analysis Board  →", style="Cyan.TButton",
             command=lambda: self.launch_mode("analysis")
-        ).pack(side=tk.BOTTOM, fill=tk.X, pady=(10, 0))
+        ).pack(side=tk.BOTTOM, fill=tk.X)
 
         ed_outer = self._make_section_card(
             lab_row,
             "Board Editor Studio",
-            "Arrange custom endgames or puzzles freely, set turn & castling rights, then analyze or test vs ptm.",
-            accent=ACCENT_AMBER, pad_y=14
+            "Custom endgames, FEN loader & test vs ptm.",
+            accent=ACCENT_AMBER, pad_y=12
         )
-        ed_outer.grid(row=0, column=1, sticky="nsew", padx=(7, 0))
+        ed_outer.grid(row=0, column=1, sticky="nsew", padx=6)
         ed = ed_outer._inner  # type: ignore[attr-defined]
-        for line in (
-            "• Left-click pieces to place/toggle, right-click to erase",
-            "• Jump straight into Bot test or Engine Analysis from any position",
-        ):
-            tk.Label(ed, text=line, bg=BG_CARD, fg=FG_MUTED, font=("Segoe UI", 9), anchor="w").pack(anchor="w", pady=2)
+        ed_top = tk.Frame(ed, bg=BG_CARD)
+        ed_top.pack(fill=tk.X, pady=(0, 8))
+        ed_ico = tk.Canvas(ed_top, width=54, height=46, bg=BG_INPUT, highlightthickness=1, highlightbackground=BORDER_SUBTLE)
+        ed_ico.pack(side=tk.LEFT, padx=(0, 12))
+        self._draw_lab_icon(ed_ico, "editor")
+        tk.Label(
+            ed_top, text="Click to place/remove pieces\nSet turn, castling & launch vs Bot",
+            bg=BG_CARD, fg=FG_MUTED, font=("Segoe UI", 9), anchor="w", justify=tk.LEFT
+        ).pack(side=tk.LEFT, fill=tk.X, expand=True)
         ttk.Button(
             ed, text="Open Board Editor  →", style="Amber.TButton",
             command=lambda: self.launch_mode("editor")
-        ).pack(side=tk.BOTTOM, fill=tk.X, pady=(10, 0))
+        ).pack(side=tk.BOTTOM, fill=tk.X)
+
+        pz_outer = self._make_section_card(
+            lab_row,
+            "Fix My Mistakes",
+            "Drill your real blunders.",
+            accent=ACCENT_DANGER, pad_y=12
+        )
+        pz_outer.grid(row=0, column=2, sticky="nsew", padx=(6, 0))
+        pz = pz_outer._inner  # type: ignore[attr-defined]
+        pz_top = tk.Frame(pz, bg=BG_CARD)
+        pz_top.pack(fill=tk.X, pady=(0, 8))
+        pz_ico = tk.Canvas(pz_top, width=54, height=46, bg=BG_INPUT, highlightthickness=1, highlightbackground=BORDER_SUBTLE)
+        pz_ico.pack(side=tk.LEFT, padx=(0, 12))
+        self._draw_lab_icon(pz_ico, "puzzle")
+        self.puzzle_summary_lbl = tk.Label(
+            pz_top, text="", bg=BG_CARD, fg=FG_MUTED, font=("Segoe UI", 9, "bold"), anchor="w", justify=tk.LEFT
+        )
+        self.puzzle_summary_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        ttk.Button(
+            pz, text="Train Mistakes  →", style="Rose.TButton",
+            command=lambda: self.launch_mode("puzzle")
+        ).pack(side=tk.BOTTOM, fill=tk.X)
+
+        self.root.after(80, self._draw_preview_board)
+
+    def _build_theme_swatch_strip(self, parent: tk.Widget, bg: str) -> None:
+        self._swatch_canvases: list[tuple[str, tk.Canvas]] = getattr(self, "_swatch_canvases", [])
+        for name, pal in BOARD_THEMES.items():
+            wrap = tk.Frame(parent, bg=bg)
+            wrap.pack(side=tk.LEFT, expand=True, padx=2)
+            c = tk.Canvas(wrap, width=36, height=36, bg=bg, highlightthickness=2, highlightbackground=BORDER_SUBTLE, cursor="hand2")
+            c.pack()
+            c.create_rectangle(2, 2, 18, 18, fill=pal["light"], outline="")
+            c.create_rectangle(18, 2, 34, 18, fill=pal["dark"], outline="")
+            c.create_rectangle(2, 18, 18, 34, fill=pal["dark"], outline="")
+            c.create_rectangle(18, 18, 34, 34, fill=pal["light"], outline="")
+            c.bind("<Button-1>", lambda _e, tn=name: self._select_theme_swatch(tn))
+            Tooltip(c, name)
+            self._swatch_canvases.append((name, c))
+        self._update_swatch_highlights()
+
+    def _select_theme_swatch(self, theme_name: str) -> None:
+        self.theme_var.set(theme_name)
+        self._update_swatch_highlights()
+        self._draw_preview_board()
+        if self.active_screen == "game":
+            self._redraw_board()
+
+    def _update_swatch_highlights(self) -> None:
+        cur = self.theme_var.get()
+        for tname, c in getattr(self, "_swatch_canvases", []):
+            try:
+                c.configure(highlightbackground=ACCENT_BLUE if tname == cur else BORDER_SUBTLE)
+            except Exception:
+                pass
+
+    def _draw_lab_icon(self, cv: tk.Canvas, kind: str) -> None:
+        cv.delete("all")
+        if kind == "analysis":
+            bars = [(10, 28, 18, 40, ACCENT), (22, 18, 30, 40, ACCENT_BLUE), (34, 8, 42, 40, ACCENT_GOOD)]
+            for x0, y0, x1, y1, col in bars:
+                cv.create_rectangle(x0, y0, x1, y1, fill=col, outline="")
+        elif kind == "puzzle":
+            cv.create_oval(10, 6, 44, 40, outline=ACCENT_DANGER, width=2.5)
+            cv.create_oval(18, 14, 36, 32, outline=ACCENT_AMBER, width=2)
+            cv.create_oval(24, 20, 30, 26, fill=ACCENT_GOOD, outline="")
+        else:
+            cols = [(6, 6, "#f0d9b5"), (27, 6, "#9c6b49"), (6, 23, "#9c6b49"), (27, 23, "#f0d9b5")]
+            for x, y, fill_c in cols:
+                cv.create_rectangle(x, y, x + 19, y + 17, fill=fill_c, outline="")
+            cv.create_oval(20, 15, 34, 29, fill=ACCENT_AMBER, outline="#ffffff", width=1.5)
+
+    def _draw_preview_board(self) -> None:
+        if not hasattr(self, "preview_board_canvas"):
+            return
+        try:
+            if self.root.state() == "iconic":
+                return
+        except Exception:
+            pass
+        cv = self.preview_board_canvas
+        cv.delete("all")
+        theme = BOARD_THEMES.get(self.theme_var.get(), BOARD_THEMES["Midnight"])
+        sq = 24
+        flipped = (self.human_color_var.get() == "black")
+        b = chess.Board()
+        self._preview_icons: list[ImageTk.PhotoImage] = []
+        for s in chess.SQUARES:
+            f = chess.square_file(s)
+            r = chess.square_rank(s)
+            col = (7 - f) if flipped else f
+            row = r if flipped else (7 - r)
+            x0, y0 = col * sq, row * sq
+            bg = theme["light"] if (f + r) % 2 == 1 else theme["dark"]
+            cv.create_rectangle(x0, y0, x0 + sq, y0 + sq, fill=bg, outline="")
+            p = b.piece_at(s)
+            if p:
+                ico = self.assets.get(p.symbol(), int(sq * 0.85))
+                if ico is not None:
+                    self._preview_icons.append(ico)
+                    cv.create_image(x0 + sq / 2, y0 + sq / 2, image=ico)
 
     def _build_tab_manage(self) -> None:
         tab = tk.Frame(self.hub_body, bg=BG_MAIN)
@@ -782,80 +946,94 @@ class ChessCloneApp:
             add="+",
         )
 
-        # 1. KPI Bento Strip
+        # 1. KPI Visual Tiles
         kpi_row = tk.Frame(inner, bg=BG_MAIN)
         kpi_row.pack(fill=tk.X, pady=(0, 12))
         self.kpi_labels: dict[str, tk.Label] = {}
         kpi_specs = [
-            ("rating", "RECENT RATING (180d)", ACCENT),
-            ("games", "UNIFIED GAMES DB", ACCENT_BLUE),
-            ("friend", "FRIEND INFLUENCE CAP", ACCENT_GOOD),
-            ("cal", "BOT CALIBRATION", ACCENT_AMBER),
+            ("rating", "RECENT RATING", ACCENT),
+            ("games", "GAMES TRAINED", ACCENT_BLUE),
+            ("friend", "FRIEND CAP (<=10%)", ACCENT_GOOD),
+            ("cal", "TWIN GUARDRAILS", ACCENT_AMBER),
         ]
         for idx, (kid, ktitle, kacc) in enumerate(kpi_specs):
             kpi_row.columnconfigure(idx, weight=1, uniform="kpicol")
             tile = tk.Frame(kpi_row, bg=BG_CARD, highlightthickness=1, highlightbackground=BORDER_SUBTLE)
-            pad_l = 0 if idx == 0 else 5
-            pad_r = 0 if idx == 3 else 5
-            tile.grid(row=0, column=idx, sticky="nsew", padx=(pad_l, pad_r))
+            tile.grid(row=0, column=idx, sticky="nsew", padx=(0 if idx == 0 else 5, 0 if idx == 3 else 5))
             tk.Frame(tile, bg=kacc, height=3).pack(fill=tk.X)
             tk.Label(tile, text=ktitle, bg=BG_CARD, fg="#64748b", font=("Segoe UI", 8, "bold"), anchor="w", padx=12).pack(fill=tk.X, pady=(8, 2))
             val_lbl = tk.Label(tile, text="--", bg=BG_CARD, fg=FG_TEXT, font=("Segoe UI", 11, "bold"), anchor="w", justify=tk.LEFT, padx=12)
             val_lbl.pack(fill=tk.X, pady=(0, 10))
             self.kpi_labels[kid] = val_lbl
 
-        # 2. Lichess + Chess.com Sync & Recency Weighting Card
+        # 2. Visual Data Source Mix + Sync Bar
         sync_outer = self._make_section_card(
             inner,
-            "Chess.com + Lichess Sync, Recency & Friend Cap",
-            "Syncs Chess.com + Lichess (hptm9) incrementally without duplicates. Recent games dominate (150d half-life); wemetbychance_hi stays <= 10%.",
-            accent=ACCENT_BLUE,
+            "Training Data Mix & Multi-Platform Sync",
+            "Live Chess.com + Lichess (hptm9) sync. 150-day half-life prioritizes recent you while capping wemetbychance_hi <= 10%.",
+            accent=ACCENT_BLUE, pad_y=12
         )
         sync_outer.pack(fill=tk.X, pady=(0, 12))
         c_sync = sync_outer._inner  # type: ignore[attr-defined]
-        self.home_accounts_lbl = tk.Label(c_sync, text="", bg=BG_CARD, fg=FG_TEXT, font=("Segoe UI", 9), anchor="w", justify=tk.LEFT, wraplength=740)
-        self.home_accounts_lbl.pack(fill=tk.X, pady=(0, 6))
+        self.source_mix_canvas = tk.Canvas(c_sync, height=44, bg=BG_INPUT, highlightthickness=1, highlightbackground=BORDER_SUBTLE)
+        self.source_mix_canvas.pack(fill=tk.X, pady=(0, 8))
+        self.source_mix_canvas.bind("<Configure>", lambda _e: self._draw_source_mix_bar())
+
+        self.home_accounts_lbl = tk.Label(c_sync, text="", bg=BG_CARD, fg=FG_MUTED, font=("Segoe UI", 9), anchor="w", justify=tk.LEFT, wraplength=740)
+        self.home_accounts_lbl.pack(fill=tk.X, pady=(0, 4))
         ttk.Checkbutton(
             c_sync, text="Include Local Shecc Games in Clone Profile",
             variable=self.include_local_in_profile_var, command=self._on_toggle_include_local
-        ).pack(anchor="w", pady=3)
+        ).pack(anchor="w", pady=2)
         s_btns = tk.Frame(c_sync, bg=BG_CARD)
         s_btns.pack(fill=tk.X, pady=(8, 0))
         ttk.Button(s_btns, text="Sync All (Chess.com + Lichess)", style="Green.TButton", command=self._sync_chesscom_clicked).pack(side=tk.LEFT, padx=(0, 8))
         ttk.Button(s_btns, text="Edit Accounts", command=self._edit_sync_accounts).pack(side=tk.LEFT, padx=(0, 8))
-        ttk.Button(s_btns, text="Rebuild Weights from PGN", command=self._rebuild_weights_clicked).pack(side=tk.LEFT)
+        ttk.Button(s_btns, text="Rebuild Recency Weights", command=self._rebuild_weights_clicked).pack(side=tk.LEFT)
 
-        # 3. Closed-Loop Feedback & Learning Card
+        # 3. Visual Player DNA Meters (Canvas Gauges instead of raw monospace text wall)
+        dna_outer = self._make_section_card(
+            inner,
+            "Player DNA Visual Signature",
+            "Sample-weighted behavioral bars computed from your historical + recent games.",
+            accent=ACCENT_GOOD, pad_y=12
+        )
+        dna_outer.pack(fill=tk.X, pady=(0, 12))
+        c_dna = dna_outer._inner  # type: ignore[attr-defined]
+        self.dna_canvas = tk.Canvas(c_dna, height=196, bg=BG_INPUT, highlightthickness=1, highlightbackground=BORDER_SUBTLE)
+        self.dna_canvas.pack(fill=tk.X)
+        self.dna_canvas.bind("<Configure>", lambda _e: self._draw_dna_meters())
+
+        # 4. Visual Feedback & ACPL Calibration Sparkline Card
         fb_outer = self._make_section_card(
             inner,
-            "Closed-Loop Feedback & Auto-Calibration",
-            "After each game (or via buttons below), Shecc measures Bot ACPL & blunders vs your recent target and adjusts accuracy automatically.",
-            accent=ACCENT_AMBER,
+            "Closed-Loop ACPL & Error Calibration",
+            "Bot match ACPL bars vs your Target ACPL dashed baseline. Use buttons below to steer realism.",
+            accent=ACCENT_AMBER, pad_y=12
         )
         fb_outer.pack(fill=tk.X, pady=(0, 12))
         c_fb = fb_outer._inner  # type: ignore[attr-defined]
-        self.manage_feedback_lbl = tk.Label(
-            c_fb, text="", bg=BG_INPUT, fg=FG_TEXT, font=("Consolas", 9),
-            anchor="w", justify=tk.LEFT, padx=10, pady=8
-        )
-        self.manage_feedback_lbl.pack(fill=tk.X, pady=(0, 8))
+        self.acpl_chart_canvas = tk.Canvas(c_fb, height=120, bg=BG_INPUT, highlightthickness=1, highlightbackground=BORDER_SUBTLE)
+        self.acpl_chart_canvas.pack(fill=tk.X, pady=(0, 8))
+        self.acpl_chart_canvas.bind("<Configure>", lambda _e: self._draw_acpl_chart())
+
         fb_btns = tk.Frame(c_fb, bg=BG_CARD)
         fb_btns.pack(fill=tk.X)
         for tag, lbl in [
-            ("played_like_me", "👍 Played Like Me"),
-            ("too_strong", "⚡ Too Strong / Perfect"),
+            ("played_like_me", "👍 Like Me"),
+            ("too_strong", "⚡ Too Strong"),
             ("too_weak", "🐢 Too Weak"),
-            ("unrealistic_blunder", "⚠ Unrealistic Blunder"),
+            ("unrealistic_blunder", "⚠ Blunder"),
         ]:
             ttk.Button(fb_btns, text=lbl, command=lambda t=tag: self._submit_feedback(t)).pack(side=tk.LEFT, padx=(0, 6))
-        ttk.Button(fb_btns, text="Reset Calibration", command=self._reset_feedback_calibration).pack(side=tk.RIGHT)
+        ttk.Button(fb_btns, text="Reset", command=self._reset_feedback_calibration).pack(side=tk.RIGHT)
 
-        # 4. Settings, Profiles & DNA Stats Card
+        # 5. Appearance & Profile Switcher Card
         prof_outer = self._make_section_card(
             inner,
-            "Board Settings, Isolated Profiles & Player DNA",
-            "Configure visual overlays, switch isolated profiles, inspect sample-size confidence, or open Lifecycle Tools.",
-            accent=ACCENT_GOOD,
+            "Visual Appearance & Profiles",
+            "Pick board theme swatches, overlay toggles, or switch isolated profiles.",
+            accent=ACCENT, pad_y=12
         )
         prof_outer.pack(fill=tk.X, pady=(0, 6))
         c_prof = prof_outer._inner  # type: ignore[attr-defined]
@@ -867,31 +1045,153 @@ class ChessCloneApp:
 
         s_col = tk.Frame(split, bg=BG_ELEVATED, padx=12, pady=10, highlightthickness=1, highlightbackground=BORDER_SUBTLE)
         s_col.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
-        r_th = tk.Frame(s_col, bg=BG_ELEVATED)
-        r_th.pack(fill=tk.X, pady=(0, 6))
-        tk.Label(r_th, text="Board Theme:", bg=BG_ELEVATED, fg=FG_MUTED, font=("Segoe UI", 9, "bold"), width=13, anchor="w").pack(side=tk.LEFT)
-        ttk.OptionMenu(r_th, self.theme_var, self.theme_var.get(), *BOARD_THEMES.keys(), command=lambda _: self._redraw_board()).pack(side=tk.LEFT, padx=4)
-        ttk.Checkbutton(s_col, text="Show All Cell Labels (a1–h8)", variable=self.show_all_coords_var).pack(anchor="w", pady=2)
-        ttk.Checkbutton(s_col, text="Show Move & Custom Arrows", variable=self.show_arrows_var).pack(anchor="w", pady=2)
-        ttk.Checkbutton(s_col, text="Enable Live Engine Evaluation Bar", variable=self.live_eval_var).pack(anchor="w", pady=2)
-        ttk.Checkbutton(s_col, text="Natural Human Think Pacing", variable=self.human_pacing_var).pack(anchor="w", pady=2)
+        sw_row = tk.Frame(s_col, bg=BG_ELEVATED)
+        sw_row.pack(fill=tk.X, pady=(0, 8))
+        self._build_theme_swatch_strip(sw_row, bg=BG_ELEVATED)
+        ttk.Checkbutton(s_col, text="All Cell Labels (a1–h8)", variable=self.show_all_coords_var).pack(anchor="w", pady=2)
+        ttk.Checkbutton(s_col, text="Move & Custom Arrows", variable=self.show_arrows_var).pack(anchor="w", pady=2)
+        ttk.Checkbutton(s_col, text="Live Engine Eval Bar", variable=self.live_eval_var).pack(anchor="w", pady=2)
+        ttk.Checkbutton(s_col, text="Human Think Pacing", variable=self.human_pacing_var).pack(anchor="w", pady=2)
 
         p_col = tk.Frame(split, bg=BG_ELEVATED, padx=12, pady=10, highlightthickness=1, highlightbackground=BORDER_SUBTLE)
         p_col.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
         pbar = tk.Frame(p_col, bg=BG_ELEVATED)
-        pbar.pack(fill=tk.X, pady=(0, 6))
+        pbar.pack(fill=tk.X, pady=(0, 8))
         tk.Label(pbar, text="Profile:", bg=BG_ELEVATED, fg=FG_MUTED, font=("Segoe UI", 9, "bold")).pack(side=tk.LEFT)
         self.tab_prof_var = tk.StringVar(value=self.active_profile_id)
-        self.tab_prof_combo = ttk.Combobox(pbar, textvariable=self.tab_prof_var, state="readonly", width=15)
+        self.tab_prof_combo = ttk.Combobox(pbar, textvariable=self.tab_prof_var, state="readonly", width=14)
         self.tab_prof_combo.pack(side=tk.LEFT, padx=6)
         ttk.Button(pbar, text="Switch", style="Green.TButton", command=self._tab_switch_profile).pack(side=tk.LEFT, padx=2)
-        ttk.Button(p_col, text="Open Profile Lifecycle & Rollback Window", command=self._open_profile_tools_dialog).pack(fill=tk.X, pady=(4, 0))
+        ttk.Button(p_col, text="Open Lifecycle, Drift & Rollback Tools", command=self._open_profile_tools_dialog).pack(fill=tk.X, pady=(4, 0))
 
-        self.tab_stats_text = tk.Text(
-            c_prof, bg=BG_INPUT, fg=FG_TEXT, font=("Consolas", 9),
-            wrap=tk.WORD, padx=12, pady=8, height=11, relief=tk.FLAT, state=tk.DISABLED
+    def _draw_source_mix_bar(self) -> None:
+        if not hasattr(self, "source_mix_canvas"):
+            return
+        cv = self.source_mix_canvas
+        cv.delete("all")
+        w = max(240, cv.winfo_width())
+        style = self._active_style_dict()
+        src = style.get("source_counts", {})
+        cc = int(src.get("chesscom", 0))
+        li = int(src.get("lichess", 0))
+        loc = int(self.db.local_games_analyzed)
+        tot = max(1, cc + li + loc)
+        f_pct = float(style.get("friend_share_pct", self.friend_share_pct))
+
+        pad = 10
+        bar_w = max(100, w - 2 * pad)
+        y0, y1 = 8, 22
+        cc_w = int(bar_w * (cc / tot))
+        li_w = max(6 if li > 0 else 0, int(bar_w * (li / tot)))
+        loc_w = bar_w - cc_w - li_w
+        if cc_w + li_w > bar_w:
+            cc_w = max(0, bar_w - li_w)
+            loc_w = 0
+
+        cx = pad
+        for seg_w, col in [(cc_w, ACCENT), (li_w, ACCENT_BLUE), (max(0, loc_w), ACCENT_AMBER)]:
+            if seg_w > 0:
+                cv.create_rectangle(cx, y0, cx + seg_w, y1, fill=col, outline="")
+                cx += seg_w
+
+        legends = [
+            (ACCENT, f"Chess.com {cc:,}"),
+            (ACCENT_BLUE, f"Lichess {li:,}"),
+            (ACCENT_AMBER, f"Local {loc:,}"),
+            (ACCENT_GOOD, f"Friend Cap {f_pct:.1f}% (<=10%)"),
+        ]
+        lx = pad
+        for lcol, ltxt in legends:
+            cv.create_oval(lx, 29, lx + 8, 37, fill=lcol, outline="")
+            cv.create_text(lx + 12, 33, text=ltxt, anchor="w", fill=FG_TEXT, font=("Segoe UI", 8, "bold"))
+            lx += len(ltxt) * 6 + 26
+
+    def _draw_dna_meters(self) -> None:
+        if not hasattr(self, "dna_canvas"):
+            return
+        cv = self.dna_canvas
+        cv.delete("all")
+        w = max(320, cv.winfo_width())
+        style = self._active_style_dict()
+        stats = style.get("stats", {})
+        tc = style.get("traits_confidence", {})
+
+        agg = float(style.get("aggression", 1.0))
+        cas = float(stats.get("castle_rate", 0.5) or 0.5)
+        qtr = float(stats.get("q_trade_rate", 0.5) or 0.5)
+        cap = float(stats.get("capture_rate", 0.2) or 0.2)
+        chk = float(stats.get("check_rate", 0.08) or 0.08)
+        bs_diff = 0.5 + (float(style.get("bishop_bias", 1.0)) - float(style.get("knight_bias", 1.0))) * 3.0
+
+        bars = [
+            ("Aggression Index", f"{agg:.2f}x", (agg - 0.7) / 0.8, ACCENT, tc.get("aggression", {})),
+            ("Castling Rate", f"{cas*100:.0f}%", cas, ACCENT_GOOD, tc.get("castling_bonus", {})),
+            ("Queen Trade Rate", f"{qtr*100:.0f}%", qtr, ACCENT_AMBER, tc.get("trade_bias", {})),
+            ("Captures / Move", f"{cap*100:.1f}%", cap / 0.40, ACCENT_BLUE, tc.get("aggression", {})),
+            ("Checks / Move", f"{chk*100:.1f}%", chk / 0.20, "#a855f7", tc.get("aggression", {})),
+            ("Bishop vs Knight", f"{style.get('bishop_bias',1.0):.2f}/{style.get('knight_bias',1.0):.2f}", bs_diff, "#ec4899", tc.get("minor_piece_bias", {})),
+        ]
+
+        row_h = 30
+        bar_x0 = 155
+        bar_x1 = max(bar_x0 + 80, w - 125)
+        for i, (label, val_txt, ratio, col, cinfo) in enumerate(bars):
+            y_mid = 18 + i * row_h
+            pct = max(0.04, min(1.0, float(ratio)))
+            cv.create_text(14, y_mid, text=label, anchor="w", fill=FG_MUTED, font=("Segoe UI", 9, "bold"))
+            cv.create_rectangle(bar_x0, y_mid - 6, bar_x1, y_mid + 6, fill="#1b2638", outline="")
+            fill_x = bar_x0 + (bar_x1 - bar_x0) * pct
+            cv.create_rectangle(bar_x0, y_mid - 6, fill_x, y_mid + 6, fill=col, outline="")
+            cv.create_text(bar_x1 + 10, y_mid, text=val_txt, anchor="w", fill=FG_TEXT, font=("Segoe UI", 9, "bold"))
+
+            clevel = cinfo.get("confidence_level", "high") if isinstance(cinfo, dict) else "high"
+            ccol = ACCENT_GOOD if clevel == "high" else (ACCENT_AMBER if clevel == "medium" else "#64748b")
+            cv.create_oval(w - 24, y_mid - 4, w - 16, y_mid + 4, fill=ccol, outline="")
+
+    def _draw_acpl_chart(self) -> None:
+        if not hasattr(self, "acpl_chart_canvas"):
+            return
+        cv = self.acpl_chart_canvas
+        cv.delete("all")
+        w = max(280, cv.winfo_width())
+        h = 120
+        style = self._active_style_dict()
+        cal = get_calibrated_selector_params(style, self.feedback_state)
+        target_acpl = float(cal["target_acpl"])
+        fb = self.feedback_state
+        matches = [m for m in fb.get("match_history", []) if m.get("bot_acpl") is not None][-10:]
+
+        # Header pills inside canvas
+        cv.create_text(
+            12, 14, anchor="w", fill=FG_TEXT, font=("Segoe UI", 9, "bold"),
+            text=f"Evaluated Matches: {fb.get('total_games_evaluated', 0)}   •   Tau Offset: {fb.get('temp_offset_cp', 0.0):+.1f} cp   •   Guardrail: {cal['guardrail_cp']:.0f} cp"
         )
-        self.tab_stats_text.pack(fill=tk.BOTH, expand=True, pady=(10, 0))
+        max_y = max(140.0, target_acpl * 1.4, *(float(m["bot_acpl"]) for m in matches)) if matches else 140.0
+        base_y = h - 16
+        chart_h = h - 42
+
+        # Dashed Target ACPL baseline
+        tgt_y = base_y - (target_acpl / max_y) * chart_h
+        cv.create_line(12, tgt_y, w - 12, tgt_y, fill=ACCENT_BLUE, dash=(4, 3), width=1.5)
+        cv.create_text(w - 14, tgt_y - 8, anchor="e", fill=ACCENT_BLUE, font=("Segoe UI", 8, "bold"), text=f"Target {target_acpl:.0f} ACPL")
+
+        if not matches:
+            cv.create_text(
+                w / 2, h / 2 + 10, fill=FG_MUTED, font=("Segoe UI", 9),
+                text="Play 1+ bot matches (12+ plies) to populate ACPL & mistake bars automatically."
+            )
+            return
+
+        bar_w = max(16, min(42, (w - 40) // max(1, len(matches)) - 8))
+        bx = 16
+        for m in matches:
+            acpl = float(m.get("bot_acpl", 0.0))
+            bl = int(m.get("blunders", 0))
+            bh = max(4, (acpl / max_y) * chart_h)
+            col = ACCENT_DANGER if bl >= 2 else (ACCENT_AMBER if abs(acpl - target_acpl) > 30 else ACCENT_GOOD)
+            cv.create_rectangle(bx, base_y - bh, bx + bar_w, base_y, fill=col, outline="")
+            cv.create_text(bx + bar_w / 2, base_y + 8, text=f"{acpl:.0f}", fill=FG_MUTED, font=("Segoe UI", 7, "bold"))
+            bx += bar_w + 8
 
     def _refresh_manage_tab(self) -> None:
         if not hasattr(self, "kpi_labels"):
@@ -903,35 +1203,25 @@ class ChessCloneApp:
         li_cnt = src_counts.get("lichess", 0)
 
         self.kpi_labels["rating"].config(
-            text=f"~{int(round(float(style.get('recent_rating', self.recent_rating))))} Elo\n(Target ACPL {cal['target_acpl']})"
+            text=f"~{int(round(float(style.get('recent_rating', self.recent_rating))))} Elo\nTarget ACPL {cal['target_acpl']}"
         )
         self.kpi_labels["games"].config(
-            text=f"{self.db.games_analyzed:,} Hist  ({self.db.local_games_analyzed} Local)\nChess.com {cc_cnt:,} • Lichess {li_cnt:,}"
+            text=f"{self.db.games_analyzed:,} Hist • {self.db.local_games_analyzed} Local\nCC {cc_cnt:,} + Lichess {li_cnt:,}"
         )
         f_pct = float(style.get("friend_share_pct", self.friend_share_pct))
         self.kpi_labels["friend"].config(
-            text=f"{f_pct:.1f}% effective weight\n(Capped <= {style.get('friend_max_share_pct', 10.0):.0f}%)"
+            text=f"{f_pct:.1f}% power\nCap <= {style.get('friend_max_share_pct', 10.0):.0f}%"
         )
+        fid = self._get_clone_fidelity_metrics()
+        fid_s = f"Fidelity Top1 {fid[0]:.0f}% / Top3 {fid[1]:.0f}%" if fid else f"Depth {cal['depth']} • PV {cal['multipv']}"
         self.kpi_labels["cal"].config(
-            text=f"Tau {cal['tau_cp']} cp • Guard {cal['guardrail_cp']} cp\nDepth {cal['depth']} • MultiPV {cal['multipv']}"
+            text=f"Guard {cal['guardrail_cp']:.0f} cp\n{fid_s}"
         )
 
-        # Feedback panel
-        fb = self.feedback_state
-        fc = fb.get("feedback_counts", {})
-        hist_rows = fb.get("match_history", [])
-        fb_lines = [
-            f"Evaluated Matches: {fb.get('total_games_evaluated', 0)}   |   Temp Offset: {fb.get('temp_offset_cp', 0.0):+.1f} cp   |   Guardrail: {fb.get('guardrail_cp', 205.0):.0f} cp   |   Inacc Nudge: {fb.get('inaccuracy_nudge', 0.14):.2f}",
-            f"Ratings Logged   : LikeMe={fc.get('played_like_me', 0)}  |  TooStrong={fc.get('too_strong', 0)}  |  TooWeak={fc.get('too_weak', 0)}  |  Blunder={fc.get('unrealistic_blunder', 0)}",
-        ]
-        for row in reversed(hist_rows[-4:]):
-            acpl_s = f"Bot ACPL={row['bot_acpl']}" if row.get("bot_acpl") is not None else "Manual feedback"
-            fb_lines.append(f"  • {row.get('timestamp_utc', '')} | {row.get('feedback', 'auto')} | {acpl_s} (blunders={row.get('blunders', 0)}, inacc={row.get('inaccuracies', 0)})")
-        if hasattr(self, "manage_feedback_lbl"):
-            self.manage_feedback_lbl.config(text="\n".join(fb_lines))
-
+        self._draw_source_mix_bar()
+        self._draw_dna_meters()
+        self._draw_acpl_chart()
         self._refresh_profile_tab()
-        self._refresh_stats_tab()
 
     def _refresh_profile_tab(self) -> None:
         if not hasattr(self, "tab_prof_combo"):
@@ -950,55 +1240,12 @@ class ChessCloneApp:
         except Exception as e:
             messagebox.showerror("Switch Profile Error", str(e), parent=self.root)
 
-    def _refresh_stats_tab(self) -> None:
-        if not hasattr(self, "tab_stats_text"):
-            return
-        style = self._active_style_dict()
-        tc = style.get("traits_confidence", {})
-        clk = style.get("clock_summary", {})
-        lines = [
-            f"PLAYER DNA — {style.get('player_name', 'ptm')} (v{style.get('schema_version', 3)})",
-            f"  Recent Rating (180d): ~{style.get('recent_rating', style.get('avg_rating'))}   |   Lifetime Avg: ~{style.get('overall_rating', style.get('avg_rating'))}   |   Half-Life: {style.get('recency_half_life_days', 150)}d",
-            f"  Registered Profiles : {', '.join(p['profile_id'] for p in self.profile_manager.list_profiles())}",
-            "",
-            "Trait Confidence Breakdown:",
-        ]
-        for tname in ("aggression", "trade_bias", "castling_bonus", "minor_piece_bias", "rating_estimate", "low_time_capture_rate"):
-            tinfo = tc.get(tname)
-            if isinstance(tinfo, dict):
-                lines.append(f"  {tname:<24}: {str(tinfo.get('value')):<8} | samples={tinfo.get('sample_count', 0):<6} | conf={tinfo.get('confidence_level')}")
-        if clk:
-            lines.append("")
-            lines.append(f"Clock Data Summary: normal={clk.get('normal_moves', 0):,}, low_time(<30s)={clk.get('low_time_moves', 0):,}, scramble(<10s)={clk.get('scramble_moves', 0):,}")
-
-        rep_p = _resolve_data_file("reports/phase4_context.json")
-        if rep_p.exists():
-            try:
-                rep = json.loads(rep_p.read_text(encoding="utf-8"))
-                lines.append("")
-                lines.append(f"Held-Out Benchmark ({rep['dataset']['total_unique_games']:,} games):")
-                for sp_name, sp_data in rep.get("splits", {}).items():
-                    ib = sp_data.get("imitation_baselines", {})
-                    fp_ov = ib.get("feature_policy", {}).get("overall", {})
-                    ctx_ov = ib.get("context_policy", {}).get("overall", {})
-                    lines.append(
-                        f"  [{sp_name:<6}] base top1={fp_ov.get('top1_accuracy')} (logloss={fp_ov.get('log_loss')})  ->  "
-                        f"context top1={ctx_ov.get('top1_accuracy')} (logloss={ctx_ov.get('log_loss')})"
-                    )
-            except Exception:
-                pass
-
-        self.tab_stats_text.config(state=tk.NORMAL)
-        self.tab_stats_text.delete("1.0", tk.END)
-        self.tab_stats_text.insert("1.0", "\n".join(lines))
-        self.tab_stats_text.config(state=tk.DISABLED)
-
     def _update_home_stats(self) -> None:
         style = self._active_style_dict()
         cal = get_calibrated_selector_params(style, getattr(self, "feedback_state", default_feedback_state()))
         if hasattr(self, "nav_profile_badge"):
             self.nav_profile_badge.config(
-                text=f"Twin: {self.profile_name} (~{self.recent_rating} Elo)\n{self.games_count:,} games • Friend {self.friend_share_pct:.1f}%"
+                text=f"Twin: {self.profile_name} (~{self.recent_rating} Elo)\n{self.games_count:,}g • Friend {self.friend_share_pct:.1f}%"
             )
         if hasattr(self, "home_stats_lbl"):
             self.home_stats_lbl.config(
@@ -1011,11 +1258,19 @@ class ChessCloneApp:
         if hasattr(self, "home_accounts_lbl"):
             li = ", ".join(getattr(self.db, "lichess_accounts", ["hptm9"])) or "none"
             cc = ", ".join(self.db.sync_accounts) or "none"
-            self.home_accounts_lbl.config(text=f"Chess.com: {cc}\nLichess: {li}")
+            self.home_accounts_lbl.config(text=f"Chess.com: {cc}   |   Lichess: {li}")
         if hasattr(self, "header_label"):
             self.header_label.config(text=f"{self.profile_name} (~{self.recent_rating} Elo)")
+        if hasattr(self, "puzzle_summary_lbl"):
+            solved_n = sum(1 for p in self.puzzles if p.get("solved"))
+            self.puzzle_summary_lbl.config(
+                text=f"{len(self.puzzles)} real blunders\n{solved_n} solved"
+            )
+        self._update_swatch_highlights()
         if getattr(self, "active_hub_tab", "") == "manage":
             self._refresh_manage_tab()
+        else:
+            self._draw_preview_board()
 
     def _build_game_screen(self) -> None:
         self.game_frame = tk.Frame(self.root, bg=BG_MAIN)
@@ -1028,7 +1283,12 @@ class ChessCloneApp:
         mode_seg = tk.Frame(topbar, bg=BG_PANEL)
         mode_seg.pack(side=tk.LEFT, padx=16)
         self.game_mode_pills: dict[str, ttk.Button] = {}
-        for mkey, mlbl in [("bot", "vs ptm Twin"), ("analysis", "Analysis"), ("editor", "Board Editor")]:
+        for mkey, mlbl in [
+            ("bot", "vs ptm Twin"),
+            ("analysis", "Analysis"),
+            ("editor", "Board Editor"),
+            ("puzzle", "🎯 Fix Mistakes"),
+        ]:
             b = ttk.Button(mode_seg, text=mlbl, style="Pill.TButton", command=lambda mk=mkey: self._switch_game_mode_pill(mk))
             b.pack(side=tk.LEFT, padx=2)
             self.game_mode_pills[mkey] = b
@@ -1046,7 +1306,7 @@ class ChessCloneApp:
 
         ttk.OptionMenu(
             topbar, self.theme_var, self.theme_var.get(), *BOARD_THEMES.keys(),
-            command=lambda _: self._redraw_board()
+            command=lambda _: self._select_theme_swatch(self.theme_var.get())
         ).pack(side=tk.RIGHT)
         tk.Label(topbar, text="Board Theme:", bg=BG_PANEL, fg=FG_MUTED, font=("Segoe UI", 9)).pack(side=tk.RIGHT, padx=(0, 6))
 
@@ -1180,7 +1440,7 @@ class ChessCloneApp:
         ttk.Button(ed_btns, text="Analyze", style="Cyan.TButton", command=lambda: self._finish_editor("analysis")).pack(side=tk.LEFT, expand=True, fill=tk.X, padx=3)
         ttk.Button(ed_btns, text="Test vs Bot", style="Green.TButton", command=lambda: self._finish_editor("bot")).pack(side=tk.LEFT, expand=True, fill=tk.X, padx=(3, 0))
 
-        # Card 3: Engine Eval Summary + Explainability Trigger
+        # Card 3: Engine Eval Summary + Live Bot Rationale + Explainability Trigger
         eval_card = tk.Frame(panel, bg=BG_CARD, padx=12, pady=8, highlightthickness=1, highlightbackground=BORDER_SUBTLE)
         eval_card.pack(fill=tk.X, padx=10, pady=(0, 8))
         eval_row = tk.Frame(eval_card, bg=BG_CARD)
@@ -1192,6 +1452,34 @@ class ChessCloneApp:
         self.engine_info_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.explain_btn = ttk.Button(eval_row, text="Why / Memory", command=self._explain_current_position)
         self.explain_btn.pack(side=tk.RIGHT, padx=(6, 0))
+        self.bot_reason_lbl = tk.Label(
+            eval_card, text="", bg=BG_CARD, fg=ACCENT_BLUE,
+            font=("Segoe UI", 8, "bold"), anchor="w", justify=tk.LEFT, wraplength=332
+        )
+        self.bot_reason_lbl.pack(fill=tk.X, pady=(4, 0))
+
+        # Fix-My-Mistakes Trainer Card (shown only in puzzle mode)
+        self.puzzle_panel = tk.Frame(panel, bg=BG_CARD, padx=12, pady=10, highlightthickness=1, highlightbackground=ACCENT_DANGER)
+        self.puzzle_hdr_lbl = tk.Label(
+            self.puzzle_panel, text="Fix My Mistakes", bg=BG_CARD, fg=ACCENT_DANGER,
+            font=("Segoe UI", 10, "bold"), anchor="w"
+        )
+        self.puzzle_hdr_lbl.pack(fill=tk.X)
+        self.puzzle_prompt_lbl = tk.Label(
+            self.puzzle_panel, text="", bg=BG_CARD, fg=FG_TEXT,
+            font=("Segoe UI", 9), anchor="w", justify=tk.LEFT, wraplength=332
+        )
+        self.puzzle_prompt_lbl.pack(fill=tk.X, pady=(4, 4))
+        self.puzzle_msg_lbl = tk.Label(
+            self.puzzle_panel, text="Play the stronger move on the board!", bg=BG_INPUT, fg=ACCENT_BLUE,
+            font=("Segoe UI", 9, "bold"), anchor="w", justify=tk.LEFT, wraplength=324, padx=8, pady=6
+        )
+        self.puzzle_msg_lbl.pack(fill=tk.X, pady=(2, 6))
+        pz_btns = tk.Frame(self.puzzle_panel, bg=BG_CARD)
+        pz_btns.pack(fill=tk.X)
+        ttk.Button(pz_btns, text="Retry", command=self._puzzle_retry).pack(side=tk.LEFT, expand=True, fill=tk.X, padx=(0, 3))
+        ttk.Button(pz_btns, text="Hint", command=self._puzzle_hint).pack(side=tk.LEFT, expand=True, fill=tk.X, padx=3)
+        ttk.Button(pz_btns, text="Next  →", style="Rose.TButton", command=self._puzzle_next).pack(side=tk.LEFT, expand=True, fill=tk.X, padx=(3, 0))
 
         # Live Feedback Strip (Bot matches)
         self.feedback_strip = tk.Frame(panel, bg=BG_CARD, padx=10, pady=6, highlightthickness=1, highlightbackground=BORDER_SUBTLE)
@@ -1284,9 +1572,14 @@ class ChessCloneApp:
         self.best_move_arrow = None
         self.eval_cp = 0
         self.eval_text = "0.0"
+        if hasattr(self, "bot_reason_lbl"):
+            self.bot_reason_lbl.config(text="")
 
         self.mode_var.set(actual_mode)
-        self._sync_board_to_view()
+        if actual_mode == "puzzle":
+            self._load_puzzle_by_index(self.puzzle_idx)
+        else:
+            self._sync_board_to_view()
         self._on_mode_change()
         if open_editor and not self.editor_active_var.get():
             self._toggle_editor()
@@ -1488,7 +1781,25 @@ class ChessCloneApp:
             arrowshape=(sq_size * 0.28, sq_size * 0.34, sq_size * 0.13)
         )
 
+    def _toggle_fullscreen(self, _event: tk.Event | None = None) -> None:
+        self._is_fullscreen = not self._is_fullscreen
+        try:
+            self.root.attributes("-fullscreen", self._is_fullscreen)
+        except Exception:
+            pass
+
+    def _on_window_restore(self, _event: tk.Event | None = None) -> None:
+        if hasattr(self, "canvas") and self.active_screen == "game":
+            self.root.after_idle(self._redraw_board)
+        elif hasattr(self, "preview_board_canvas") and self.active_screen == "home":
+            self.root.after_idle(self._draw_preview_board)
+
     def _redraw_board(self) -> None:
+        try:
+            if self.root.state() == "iconic":
+                return
+        except Exception:
+            pass
         self.canvas.delete("all")
         ox, oy, sq_size = self._board_metrics()
         theme = BOARD_THEMES.get(self.theme_var.get(), BOARD_THEMES["Midnight"])
@@ -1728,6 +2039,9 @@ class ChessCloneApp:
         if len(candidates) > 1:
             promo = self._ask_promotion(self.board.turn)
             move = next((m for m in candidates if m.promotion == promo), candidates[0])
+        if self.mode_var.get() == "puzzle" and self.puzzles and not self.puzzle_solved_current:
+            self._handle_puzzle_move(move)
+            return
         self._commit_move(move)
 
     def _commit_move(self, move: chess.Move) -> None:
@@ -2142,6 +2456,7 @@ class ChessCloneApp:
             t_start = time.monotonic()
             mv = None
             human_eval_info = None
+            reason_txt = ""
             try:
                 cp_by_uci: dict[str, float] = {}
                 with self.engine_lock:
@@ -2152,6 +2467,8 @@ class ChessCloneApp:
                             human_eval_info = info
                         pv = info.get("pv", [])
                         mv = pv[0] if pv else self.engine.play(board_copy, chess.engine.Limit(depth=cal["depth"])).move
+                        if mv:
+                            reason_txt = f"Engine D{cal['depth']}: {board_copy.san(mv)}"
                     else:
                         cp_by_uci = get_engine_candidate_scores(
                             board_copy, self.engine, depth=cal["depth"], multipv=cal["multipv"], time_limit=0.75
@@ -2170,7 +2487,8 @@ class ChessCloneApp:
                     with self.db_lock:
                         book_ref = dict(self.db.merged_book(include_local=inc_local))
                     fen4 = four_field_fen(board_copy)
-                    book_hit = use_book and (ply < self.db.book_max_ply) and bool(book_ref.get(fen4))
+                    book_cnt_map = book_ref.get(fen4) if (use_book and ply < self.db.book_max_ply) else None
+                    book_hit = bool(book_cnt_map)
                     sel = PersonalityMoveSelector(weights, book_ref)
                     cfg = SelectorConfig(
                         mode=pm,
@@ -2186,6 +2504,20 @@ class ChessCloneApp:
                     sel_res = sel.score_moves(board_copy, ply, cfg, cp_by_uci=cp_by_uci, rng=self.bot_rng)
                     mv = sel_res.selected_move
 
+                    chosen_cand = next((c for c in sel_res.candidates if c.uci == mv.uci()), None)
+                    san_m = board_copy.san(mv)
+                    if book_hit and book_cnt_map and mv.uci() in book_cnt_map:
+                        tot_b = sum(book_cnt_map.values())
+                        mv_b = book_cnt_map[mv.uci()]
+                        reason_txt = f"Twin Book: {san_m} (played {mv_b}/{tot_b} weight in your repertoire)"
+                    elif chosen_cand is not None:
+                        rank_idx = sel_res.candidates.index(chosen_cand) + 1
+                        loss_v = chosen_cand.cp_loss if chosen_cand.cp_loss is not None else 0.0
+                        reason_txt = (
+                            f"Twin #{rank_idx} fit: {san_m} • fit {chosen_cand.combined_prob * 100:.0f}% • "
+                            f"-{loss_v:.0f}cp (guard {cal['guardrail_cp']:.0f}cp)"
+                        )
+
                     if want_pacing and req == self.request_id:
                         target_s = estimate_human_think_seconds(ply, book_hit, cp_by_uci, self.bot_rng)
                         elapsed = time.monotonic() - t_start
@@ -2196,16 +2528,20 @@ class ChessCloneApp:
                             rem -= sl
             except Exception:
                 mv = None
-            self.ui_queue.put(lambda: self._on_bot_move_ready(req, board_copy, human_eval_info, mv))
+            self.ui_queue.put(lambda: self._on_bot_move_ready(req, board_copy, human_eval_info, mv, reason_txt))
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _on_bot_move_ready(self, req: int, pre_board: chess.Board, human_eval_info: dict | None, mv: chess.Move | None) -> None:
+    def _on_bot_move_ready(
+        self, req: int, pre_board: chess.Board, human_eval_info: dict | None, mv: chess.Move | None, reason_txt: str = ""
+    ) -> None:
         self.bot_thinking = False
         if req != self.request_id:
             return
         if human_eval_info is not None and self.live_eval_var.get():
             self._apply_eval_info(pre_board, human_eval_info, show_best_arrow=False)
+        if reason_txt and hasattr(self, "bot_reason_lbl"):
+            self.bot_reason_lbl.config(text=reason_txt)
         if mv is None or mv not in self.board.legal_moves:
             return
         self._commit_move(mv)
@@ -2283,6 +2619,7 @@ class ChessCloneApp:
             f.pack_forget()
         self.editor_frame.pack_forget()
         self.feedback_strip.pack_forget()
+        self.puzzle_panel.pack_forget()
         self.editor_active_var.set(False)
         self.best_move_arrow = None
 
@@ -2292,6 +2629,10 @@ class ChessCloneApp:
             self.bot_opts.pack(fill=tk.X, pady=(4, 0))
             self.feedback_strip.pack(fill=tk.X, padx=10, pady=(0, 8), before=self.moves_text.master)
             self.flipped = (self.human_color_var.get() == "black")
+        elif m == "puzzle":
+            self.mode_title_lbl.config(text="Fix My Mistakes Trainer")
+            self.puzzle_panel.pack(fill=tk.X, padx=10, pady=(0, 8), after=self.settings_card)
+            self._load_puzzle_by_index(self.puzzle_idx)
         else:
             self.mode_title_lbl.config(text="Analysis & Board Editor")
             self.analysis_opts.pack(fill=tk.X, pady=(4, 0))
@@ -2306,6 +2647,93 @@ class ChessCloneApp:
         self._update_status()
         self._redraw_board()
         self._after_position_changed()
+
+    def _load_puzzle_by_index(self, idx: int) -> None:
+        self.puzzle_solved_current = False
+        if not self.puzzles:
+            self.initial_board = chess.Board()
+            self.moves.clear()
+            self.view_index = 0
+            self.puzzle_hdr_lbl.config(text="No Blunder Puzzles Found")
+            self.puzzle_prompt_lbl.config(text="Sync recent games to extract personal blunder puzzles.")
+            self.puzzle_msg_lbl.config(text="Empty puzzle deck.", fg=ACCENT_AMBER)
+            self._sync_board_to_view()
+            return
+        self.puzzle_idx = idx % len(self.puzzles)
+        pz = self.puzzles[self.puzzle_idx]
+        self.initial_board = chess.Board(pz["fen"])
+        self.moves.clear()
+        self.view_index = 0
+        self.selected_sq = None
+        self.legal_targets.clear()
+        self.best_move_arrow = None
+        self.flipped = (pz.get("turn") == "black")
+        solved_tag = " [Solved]" if pz.get("solved") else ""
+        self.puzzle_hdr_lbl.config(
+            text=f"Mistake #{self.puzzle_idx + 1}/{len(self.puzzles)}{solved_tag}  ({pz.get('phase', '')})"
+        )
+        self.puzzle_prompt_lbl.config(
+            text=(
+                f"vs {pz.get('opponent', '?')} ({pz.get('date', '')})\n"
+                f"You played {pz.get('played_san', '?')} (-{float(pz.get('cp_loss', 0)):.0f} cp). Find the stronger move!"
+            )
+        )
+        self.puzzle_msg_lbl.config(text="Make your move on the board...", fg=ACCENT_BLUE)
+        self._sync_board_to_view()
+
+    def _handle_puzzle_move(self, move: chess.Move) -> None:
+        if not self.puzzles:
+            return
+        pz = self.puzzles[self.puzzle_idx]
+        uci = move.uci()
+        self.puzzle_msg_lbl.config(text="Checking move...", fg=ACCENT_BLUE)
+
+        def worker() -> None:
+            res = {"correct": False, "msg": "Could not evaluate."}
+            if self.engine:
+                with self.engine_lock:
+                    res = evaluate_puzzle_attempt(pz, uci, engine=self.engine, depth=5)
+            else:
+                res = evaluate_puzzle_attempt(pz, uci, engine=None)
+            self.ui_queue.put(lambda: self._on_puzzle_graded(pz, move, res))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_puzzle_graded(self, pz: dict, move: chess.Move, res: dict) -> None:
+        if self.mode_var.get() != "puzzle":
+            return
+        if res.get("correct"):
+            self.puzzle_solved_current = True
+            pz["solved"] = True
+            save_puzzles(USER_PUZZLES_JSON, self.puzzles)
+            self.puzzle_msg_lbl.config(text=res.get("msg", "Correct!"), fg=ACCENT_GOOD)
+            self._commit_move(move)
+            bm = chess.Move.from_uci(pz["best_uci"])
+            self.best_move_arrow = (bm.from_square, bm.to_square)
+            self._redraw_board()
+            self._update_home_stats()
+        else:
+            self.selected_sq = None
+            self.legal_targets.clear()
+            self.puzzle_msg_lbl.config(text=res.get("msg", "Try again!"), fg=ACCENT_AMBER)
+            self._redraw_board()
+
+    def _puzzle_hint(self) -> None:
+        if not self.puzzles:
+            return
+        pz = self.puzzles[self.puzzle_idx]
+        bm = chess.Move.from_uci(pz["best_uci"])
+        self.best_move_arrow = (bm.from_square, bm.to_square)
+        self.puzzle_msg_lbl.config(text=f"Hint: look at {pz.get('best_san', pz['best_uci'])[:2]}... (arrow shown)", fg=ACCENT_AMBER)
+        self._redraw_board()
+
+    def _puzzle_retry(self) -> None:
+        if self.puzzles:
+            self._load_puzzle_by_index(self.puzzle_idx)
+
+    def _puzzle_next(self) -> None:
+        if self.puzzles:
+            self._load_puzzle_by_index(self.puzzle_idx + 1)
 
     def _toggle_editor(self) -> None:
         active = not self.editor_active_var.get()

@@ -10,7 +10,7 @@ import '../theme.dart';
 import '../widgets/chess_avatar.dart';
 import '../widgets/chess_board.dart';
 
-enum MatchMode { online1v1, spectate, bot, offline1v1, analysis, boardEditor, reviewReplay }
+enum MatchMode { online1v1, spectate, bot, offline1v1, analysis, boardEditor, reviewReplay, puzzle }
 
 class MatchScreen extends StatefulWidget {
   final SheccApiClient api;
@@ -23,6 +23,8 @@ class MatchScreen extends StatefulWidget {
   final String? reviewGameId;
   final List<String>? initialMovesUci;
   final String? initialFen;
+  final List<dynamic>? puzzles;
+  final int initialPuzzleIdx;
 
   const MatchScreen({
     super.key,
@@ -36,6 +38,8 @@ class MatchScreen extends StatefulWidget {
     this.reviewGameId,
     this.initialMovesUci,
     this.initialFen,
+    this.puzzles,
+    this.initialPuzzleIdx = 0,
   });
 
   @override
@@ -67,15 +71,36 @@ class _MatchScreenState extends State<MatchScreen> {
   Map<String, dynamic>? _whiteMeta;
   Map<String, dynamic>? _blackMeta;
 
-  // Bot & Review state
+  // Bot, Analysis, Puzzle & Review state
   bool _botThinking = false;
   bool _gameSaved = false;
   String? _savedBotGameId;
   Map<String, dynamic>? _reviewData;
   bool _reviewLoading = false;
+  String? _botRationale;
+  String? _lastBotMoveUci;
+  String? _feedbackVote;
+  double? _liveEvalCp;
+  String? _liveBestUci;
+  String? _liveBestSan;
+  bool _analyzingPos = false;
+
+  // Puzzle trainer state
+  int _puzzleIdx = 0;
+  bool _puzzleSolved = false;
+  bool _puzzleHint = false;
+  String? _puzzleStatusText;
 
   // Editor state
   String _editorBrush = 'P';
+
+  Map<String, dynamic>? get _curPuzzle {
+    final list = widget.puzzles;
+    if (list == null || list.isEmpty || _puzzleIdx < 0 || _puzzleIdx >= list.length) {
+      return null;
+    }
+    return Map<String, dynamic>.from(list[_puzzleIdx] as Map);
+  }
 
   @override
   void initState() {
@@ -87,8 +112,49 @@ class _MatchScreenState extends State<MatchScreen> {
       _connectMatchWs();
     } else if (widget.mode == MatchMode.reviewReplay && widget.reviewGameId != null) {
       _loadReplayAndReview();
+    } else if (widget.mode == MatchMode.puzzle && (widget.puzzles?.isNotEmpty ?? false)) {
+      _loadPuzzleAt(widget.initialPuzzleIdx);
+    } else if (widget.mode == MatchMode.analysis) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _refreshLiveAnalysis());
     } else if (widget.mode == MatchMode.bot && widget.humanColor == 'black') {
       WidgetsBinding.instance.addPostFrameCallback((_) => _triggerBotMove());
+    }
+  }
+
+  void _loadPuzzleAt(int index) {
+    final list = widget.puzzles;
+    if (list == null || list.isEmpty) return;
+    final idx = index % list.length;
+    final p = Map<String, dynamic>.from(list[idx] as Map);
+    final fen = p['fen']?.toString() ?? ch.Chess.DEFAULT_POSITION;
+    setState(() {
+      _puzzleIdx = idx;
+      _puzzleSolved = false;
+      _puzzleHint = false;
+      _puzzleStatusText = null;
+      _movesUci.clear();
+      _movesSan.clear();
+      _viewPly = 0;
+      _game = ch.Chess.fromFEN(fen);
+      _flipped = (p['turn']?.toString() ?? 'white') == 'black';
+    });
+  }
+
+  Future<void> _refreshLiveAnalysis() async {
+    if (widget.mode != MatchMode.analysis || _analyzingPos) return;
+    setState(() => _analyzingPos = true);
+    try {
+      final res = await widget.api.analyzePosition(fen: _game.fen, depth: 7);
+      if (!mounted) return;
+      setState(() {
+        _liveEvalCp = (res['eval_cp'] as num?)?.toDouble();
+        _liveBestUci = res['best_uci']?.toString();
+        _liveBestSan = res['best_san']?.toString();
+      });
+    } catch (_) {
+      // Graceful fallback when talking to an un-redeployed server or offline
+    } finally {
+      if (mounted) setState(() => _analyzingPos = false);
     }
   }
 
@@ -240,6 +306,28 @@ class _MatchScreenState extends State<MatchScreen> {
     if (!ok) return;
     final san = _game.getHistory().isNotEmpty ? _game.getHistory().last.toString() : uci;
 
+    if (widget.mode == MatchMode.puzzle) {
+      final pz = _curPuzzle;
+      final expectedUci = (pz?['best_uci']?.toString() ?? '').toLowerCase();
+      final isCorrect = uci.toLowerCase() == expectedUci || _game.in_checkmate;
+      if (isCorrect) {
+        setState(() {
+          _puzzleSolved = true;
+          _puzzleStatusText = 'Correct! Best move ${pz?['best_san'] ?? expectedUci}';
+          _movesUci.add(uci);
+          _movesSan.add(san);
+          _viewPly = _movesUci.length;
+        });
+      } else {
+        _game.undo();
+        setState(() {
+          _puzzleSolved = false;
+          _puzzleStatusText = 'Not quite ($san). Try another move or tap Hint.';
+        });
+      }
+      return;
+    }
+
     setState(() {
       _movesUci.add(uci);
       _movesSan.add(san);
@@ -250,6 +338,9 @@ class _MatchScreenState extends State<MatchScreen> {
     });
 
     _checkLocalTermination();
+    if (widget.mode == MatchMode.analysis) {
+      _refreshLiveAnalysis();
+    }
     if (widget.mode == MatchMode.bot && !_game.game_over) {
       _triggerBotMove();
     }
@@ -277,6 +368,12 @@ class _MatchScreenState extends State<MatchScreen> {
             _movesUci.add(uci);
             _movesSan.add(san);
             _viewPly = _movesUci.length;
+            _lastBotMoveUci = uci;
+            _feedbackVote = null;
+            final rat = res['rationale']?.toString();
+            if (rat != null && rat.isNotEmpty) _botRationale = rat;
+            final cp = (res['eval_cp'] as num?)?.toDouble();
+            if (cp != null) _liveEvalCp = cp;
           });
           _checkLocalTermination();
         }
@@ -365,10 +462,26 @@ class _MatchScreenState extends State<MatchScreen> {
       allowedCol = _whiteMeta!['id'] == widget.currentUser['id'] ? ch.Color.WHITE : ch.Color.BLACK;
     } else if (widget.mode == MatchMode.bot) {
       allowedCol = widget.humanColor == 'white' ? ch.Color.WHITE : ch.Color.BLACK;
+    } else if (widget.mode == MatchMode.puzzle) {
+      allowedCol = (_curPuzzle?['turn']?.toString() ?? 'white') == 'black' ? ch.Color.BLACK : ch.Color.WHITE;
+    }
+
+    String? arrowFrom;
+    String? arrowTo;
+    if (widget.mode == MatchMode.analysis && _liveBestUci != null && _liveBestUci!.length >= 4) {
+      arrowFrom = _liveBestUci!.substring(0, 2);
+      arrowTo = _liveBestUci!.substring(2, 4);
+    } else if (widget.mode == MatchMode.puzzle && _puzzleHint) {
+      final b = _curPuzzle?['best_uci']?.toString() ?? '';
+      if (b.length >= 4) {
+        arrowFrom = b.substring(0, 2);
+        arrowTo = b.substring(2, 4);
+      }
     }
 
     final interactive = widget.mode != MatchMode.spectate &&
         widget.mode != MatchMode.reviewReplay &&
+        !(_puzzleSolved && widget.mode == MatchMode.puzzle) &&
         _onlineStatus == 'ongoing' &&
         (_viewPly == _movesUci.length || widget.mode == MatchMode.boardEditor);
 
@@ -401,6 +514,8 @@ class _MatchScreenState extends State<MatchScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               child: Column(
                 children: [
+                  if (widget.mode == MatchMode.analysis || (widget.mode == MatchMode.bot && _liveEvalCp != null))
+                    _buildEvalBarWidget(),
                   SheccChessBoard(
                     game: _game,
                     flipped: _flipped,
@@ -408,6 +523,9 @@ class _MatchScreenState extends State<MatchScreen> {
                     allowedColor: allowedCol,
                     lastMoveFrom: fromSq,
                     lastMoveTo: toSq,
+                    arrowFrom: arrowFrom,
+                    arrowTo: arrowTo,
+                    arrowColor: widget.mode == MatchMode.puzzle ? SheccColors.accentAmber : SheccColors.accentCyan,
                     palette: _palette,
                     onMove: widget.mode == MatchMode.boardEditor ? null : _onHumanMove,
                     onSquareTap: widget.mode == MatchMode.boardEditor ? _onEditorSquareTap : null,
@@ -415,6 +533,9 @@ class _MatchScreenState extends State<MatchScreen> {
                   const SizedBox(height: 8),
                   _buildPlayerStrip(isTop: false),
                   const SizedBox(height: 10),
+                  if (widget.mode == MatchMode.puzzle) _buildPuzzlePanel(),
+                  if (widget.mode == MatchMode.bot && _botRationale != null)
+                    _buildBotRationaleAndFeedbackCard(),
                   if (widget.mode == MatchMode.boardEditor) _buildEditorPalette(),
                   if (_onlineStatus == 'finished') _buildResultBanner(),
                   if (_drawOfferBy != null && widget.mode == MatchMode.online1v1 && _onlineStatus == 'ongoing')
@@ -430,7 +551,8 @@ class _MatchScreenState extends State<MatchScreen> {
                     ),
                   if (_reviewLoading) const LinearProgressIndicator(),
                   if (_reviewData != null) _buildGameReviewCard(),
-                  if (widget.mode != MatchMode.boardEditor) _buildMoveNavigator(),
+                  if (widget.mode != MatchMode.boardEditor && widget.mode != MatchMode.puzzle)
+                    _buildMoveNavigator(),
                 ],
               ),
             ),
@@ -655,6 +777,221 @@ class _MatchScreenState extends State<MatchScreen> {
                       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('FEN copied')));
                     },
                     icon: const Icon(Icons.copy, size: 18)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEvalBarWidget() {
+    final cp = _liveEvalCp ?? 0.0;
+    final whiteRatio = (0.5 + cp / 1000.0).clamp(0.06, 0.94);
+    final label = cp.abs() >= 9000
+        ? (cp > 0 ? '+M' : '-M')
+        : '${cp >= 0 ? '+' : ''}${(cp / 100.0).toStringAsFixed(1)}';
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: SheccColors.bgPanel,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: SheccColors.border),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: cp >= 0 ? Colors.white : SheccColors.bgCard,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontWeight: FontWeight.w900,
+                fontSize: 12,
+                color: cp >= 0 ? Colors.black : Colors.white,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: SizedBox(
+                height: 10,
+                child: Row(
+                  children: [
+                    Flexible(
+                      flex: (whiteRatio * 1000).round(),
+                      child: Container(color: const Color(0xFFF1F5F9)),
+                    ),
+                    Flexible(
+                      flex: ((1.0 - whiteRatio) * 1000).round(),
+                      child: Container(color: const Color(0xFF1E293B)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (_analyzingPos)
+            const Padding(
+              padding: EdgeInsets.only(left: 8),
+              child: SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2)),
+            )
+          else if (_liveBestSan != null && widget.mode == MatchMode.analysis)
+            Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: Text(
+                'Best: $_liveBestSan',
+                style: const TextStyle(color: SheccColors.accentCyan, fontWeight: FontWeight.w800, fontSize: 11.5),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBotRationaleAndFeedbackCard() {
+    final isPtm = widget.botId == 'ptm_clone' || widget.botId == 'ptm_stronger';
+    const votes = [
+      ('like_me', '👍 Like Me'),
+      ('too_strong', '⚡ Strong'),
+      ('too_weak', '🐢 Weak'),
+      ('blunder', '⚠ Blunder'),
+    ];
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.psychology_alt, size: 17, color: SheccColors.accentCyan),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    _botRationale ?? '',
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+            if (isPtm) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: votes.map((v) {
+                  final selected = _feedbackVote == v.$1;
+                  return ChoiceChip(
+                    selected: selected,
+                    visualDensity: VisualDensity.compact,
+                    label: Text(v.$2, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                    onSelected: (_) async {
+                      setState(() => _feedbackVote = v.$1);
+                      try {
+                        await widget.api.sendBotFeedback(
+                          botId: widget.botId!,
+                          vote: v.$1,
+                          fen: _game.fen,
+                          moveUci: _lastBotMoveUci,
+                        );
+                      } catch (_) {}
+                    },
+                  );
+                }).toList(),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPuzzlePanel() {
+    final p = _curPuzzle;
+    if (p == null) {
+      return const Card(
+        child: Padding(
+          padding: EdgeInsets.all(12),
+          child: Text('No mistake puzzles available.'),
+        ),
+      );
+    }
+    final total = widget.puzzles?.length ?? 1;
+    final cpLoss = (p['cp_loss'] as num?)?.round() ?? 0;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: SheccColors.accentBlue.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    'Puzzle ${_puzzleIdx + 1}/$total • ${(p['phase'] ?? '').toString().toUpperCase()}',
+                    style: const TextStyle(color: SheccColors.accentCyan, fontSize: 11, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  'Blunder: ${p['played_san']} (-$cpLoss cp)',
+                  style: const TextStyle(color: SheccColors.dangerRed, fontSize: 11.5, fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _puzzleStatusText ??
+                  'Find the better move as ${(p['turn'] ?? 'white').toString().toUpperCase()} (vs ${p['opponent'] ?? 'opponent'})',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+                color: _puzzleSolved
+                    ? SheccColors.onlineGreen
+                    : (_puzzleStatusText != null ? SheccColors.accentAmber : SheccColors.textPrimary),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => setState(() => _puzzleHint = !_puzzleHint),
+                    icon: const Icon(Icons.lightbulb_outline, size: 16),
+                    label: Text(_puzzleHint ? 'Hide Hint' : 'Hint'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _loadPuzzleAt(_puzzleIdx),
+                    icon: const Icon(Icons.refresh, size: 16),
+                    label: const Text('Retry'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () => _loadPuzzleAt(_puzzleIdx + 1),
+                    icon: const Icon(Icons.arrow_forward, size: 16),
+                    label: const Text('Next'),
+                  ),
+                ),
               ],
             ),
           ],

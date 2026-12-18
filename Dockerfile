@@ -16,9 +16,11 @@ RUN pip install --no-cache-dir -r /app/server/requirements.txt
 COPY tools/ /app/tools/
 COPY data/style_profile.json /app/data/style_profile.json
 COPY data/opening_book.tsv /app/data/opening_book.tsv
+COPY data/mistake_puzzles.json /app/data/mistake_puzzles.json
+COPY reports/phase4_context.json /app/reports/phase4_context.json
 COPY server/ /app/server/
 
-RUN mkdir -p /app/server/uploads && chmod -R 777 /app/server/uploads
+RUN mkdir -p /app/server/uploads && chmod -R 775 /app/server/uploads
 
 ENV SHECC_ANALYSIS_ENGINE_BIN=/usr/games/stockfish
 ENV PORT=7860

@@ -200,9 +200,11 @@ class PersonalityMoveSelector:
                     binfo = buckets.get(ctx_key, {})
                     if binfo.get("sufficient_data") and (binfo.get("unforced_error_rate") or 0.0) > 0.15:
                         tau_cp = 92.0
-            w_human = 1.25 * alpha
-            w_quality = 1.0 - 0.30 * alpha
-            w_book = (0.75 * alpha) if book_cnts else 0.0
+            # Keep objective chess logic strong enough to protect winning positions while
+            # allowing human style and repertoire preferences to shape natural inaccuracies.
+            w_human = 0.80 * alpha
+            w_quality = 1.25 - 0.15 * alpha
+            w_book = (0.90 * alpha) if book_cnts else 0.0
 
         p_quality, deltas = normalize_centipawns_to_probs(legal, cp_by_uci or {}, tau_cp=tau_cp)
 
@@ -210,41 +212,60 @@ class PersonalityMoveSelector:
         suppress_blunders = (mode == "stronger_self") or (mode == "clone" and not imitate_err)
         has_sound_move = bool(deltas) and any(d < 150.0 for d in deltas.values())
 
-        # Advantage/endgame Queen-hang guardrail for calibrated Clone mode
+        # Advantage/endgame Queen-hang & self-mate consolidation guardrail for calibrated Clone mode
         eff_guardrail: float | None = None
+        is_winning_pos = bool(cp_by_uci) and (max(cp_by_uci.values()) >= 150.0 or pos_ctx.material_state == "ahead")
+        best_cp = max(cp_by_uci.values()) if cp_by_uci else 0.0
         if mode == "clone" and imitate_err and config.max_cp_loss_guardrail is not None and cp_by_uci:
-            best_cp = max(cp_by_uci.values())
             eff_guardrail = float(config.max_cp_loss_guardrail)
-            if best_cp >= 150.0 or pos_ctx.material_state == "ahead" or pos_ctx.phase == "endgame":
-                eff_guardrail = min(eff_guardrail, 175.0)
+            if is_winning_pos or pos_ctx.phase == "endgame":
+                # Do not throw away winning advantages with repeated ~160cp drops
+                eff_guardrail = min(eff_guardrail, 105.0 if best_cp >= 200.0 else 125.0)
             if pos_ctx.clock_bucket == "scramble":
-                eff_guardrail += 65.0
+                eff_guardrail += 55.0
             if not any(d < eff_guardrail for d in deltas.values()):
                 eff_guardrail = None
 
         ranked_deltas = sorted(deltas.values()) if deltas else []
         forced_best = len(ranked_deltas) >= 2 and ranked_deltas[1] >= 180.0
+        scored_set = set(cp_by_uci.keys()) if cp_by_uci else set()
 
         # Combine strictly in dimensionless log-probability space
         combined_logits: list[float] = []
         for i in range(n):
+            mv = legal[i]
+            uci = mv.uci()
             lh = math.log(max(1e-12, p_human[i]))
             lq = math.log(max(1e-12, p_quality[i]))
             lb = math.log(max(1e-12, p_book[i]))
             logit = w_human * lh + w_quality * lq + w_book * lb
-            d_val = deltas.get(legal[i].uci(), 0.0) if deltas else 0.0
+            d_val = deltas.get(uci, 0.0) if deltas else 0.0
+
             if suppress_blunders and has_sound_move and d_val >= 150.0:
                 logit -= 8.0
-            elif eff_guardrail is not None and d_val >= eff_guardrail:
-                logit -= 12.0
-            elif (
-                mode == "clone"
-                and imitate_err
-                and config.inaccuracy_nudge > 0.0
-                and not forced_best
-                and 25.0 <= d_val <= 95.0
-            ):
-                logit += min(0.85, config.inaccuracy_nudge * 2.4)
+            elif mode == "clone" and imitate_err and config.max_cp_loss_guardrail is not None and scored_set:
+                # Never blindly sample unexamined moves outside top-K MultiPV if sound candidates exist
+                if uci not in scored_set and has_sound_move:
+                    logit -= 14.0
+                # Never allow a non-losing position to walk into forced checkmate
+                elif cp_by_uci.get(uci, 0.0) <= -1200.0 and best_cp > -300.0 and has_sound_move:
+                    logit -= 25.0
+                elif eff_guardrail is not None and d_val >= eff_guardrail:
+                    logit -= 14.0
+                else:
+                    # Two-slope human curve: steep penalty beyond 70cp loss prevents slow collapse
+                    if d_val > 70.0:
+                        logit -= (d_val - 70.0) / 28.0
+                    # Gentle natural inaccuracy band (20-65cp) only on non-winning, non-rim moves
+                    if (
+                        config.inaccuracy_nudge > 0.0
+                        and not forced_best
+                        and best_cp < 180.0
+                        and 20.0 <= d_val <= 65.0
+                        and chess.square_file(mv.to_square) not in (0, 7)
+                    ):
+                        logit += min(0.45, config.inaccuracy_nudge * 2.2)
+
             combined_logits.append(logit)
 
         probs = softmax_probs(combined_logits)

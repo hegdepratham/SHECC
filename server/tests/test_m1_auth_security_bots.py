@@ -170,7 +170,30 @@ def test_bot_ladder_ptm_isolation_and_game_review(tmp_path: Path) -> None:
     # Play move from ptm_clone and engine_200 -> record game -> ensure zero mutation to ptm clone brain or user Elo
     r_mv = client.post("/bots/play-move", headers=hdr, json={"fen": chess.STARTING_FEN, "bot_id": "ptm_clone", "ply": 0, "seed": 42})
     assert r_mv.status_code == 200
-    assert chess.Move.from_uci(r_mv.json()["uci"]) in chess.Board().legal_moves
+    mv_data = r_mv.json()
+    assert chess.Move.from_uci(mv_data["uci"]) in chess.Board().legal_moves
+    assert isinstance(mv_data.get("rationale"), str) and len(mv_data["rationale"]) > 0
+
+    # Verify new ptm DNA, mistake puzzles, stateless analyze-position & read-only feedback endpoints
+    r_dna = client.get("/ptm/dna")
+    assert r_dna.status_code == 200
+    dna = r_dna.json()
+    assert dna["player_name"] == "ptm"
+    assert "traits" in dna and "aggression" in dna["traits"]
+    assert "fidelity" in dna
+
+    r_mis = client.get("/ptm/mistakes")
+    assert r_mis.status_code == 200
+    mis = r_mis.json()
+    assert mis["count"] >= 1 and "best_uci" in mis["puzzles"][0]
+
+    r_an = client.post("/bots/analyze-position", headers=hdr, json={"fen": chess.STARTING_FEN, "depth": 4})
+    assert r_an.status_code == 200
+    assert "eval_cp" in r_an.json() and "best_uci" in r_an.json()
+
+    r_fb = client.post("/bots/feedback", headers=hdr, json={"bot_id": "ptm_clone", "vote": "like_me"})
+    assert r_fb.status_code == 200
+    assert r_fb.json()["isolation_enforced"] is True
 
     r_fin = client.post("/bots/finish-game", headers=hdr, json={
         "bot_id": "ptm_clone",

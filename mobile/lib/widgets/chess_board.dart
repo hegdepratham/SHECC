@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:chess/chess.dart' as ch;
 import 'package:flutter/material.dart';
 import '../theme.dart';
@@ -16,6 +17,9 @@ class SheccChessBoard extends StatefulWidget {
   final ch.Color? allowedColor; // null = both colors allowed (offline/analysis)
   final String? lastMoveFrom;
   final String? lastMoveTo;
+  final String? arrowFrom;
+  final String? arrowTo;
+  final Color arrowColor;
   final BoardPalette palette;
   final void Function(String from, String to, String? promotion)? onMove;
   final void Function(String square)? onSquareTap;
@@ -28,6 +32,9 @@ class SheccChessBoard extends StatefulWidget {
     this.allowedColor,
     this.lastMoveFrom,
     this.lastMoveTo,
+    this.arrowFrom,
+    this.arrowTo,
+    this.arrowColor = SheccColors.accentCyan,
     this.palette = BoardPalette.midnight,
     this.onMove,
     this.onSquareTap,
@@ -160,96 +167,173 @@ class _SheccChessBoardState extends State<SheccChessBoard> {
           border: Border.all(color: SheccColors.border, width: 2),
         ),
         clipBehavior: Clip.antiAlias,
-        child: GridView.builder(
-          physics: const NeverScrollableScrollPhysics(),
-          padding: EdgeInsets.zero,
-          itemCount: 64,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 8),
-          itemBuilder: (ctx, idx) {
-            final row = idx ~/ 8;
-            final col = idx % 8;
-            final sq = _rcToSq(row, col);
-            final fileIdx = 'abcdefgh'.indexOf(sq[0]);
-            final rankIdx = int.parse(sq[1]) - 1;
-            final isLight = (fileIdx + rankIdx) % 2 == 1;
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            GridView.builder(
+              physics: const NeverScrollableScrollPhysics(),
+              padding: EdgeInsets.zero,
+              itemCount: 64,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 8),
+              itemBuilder: (ctx, idx) {
+                final row = idx ~/ 8;
+                final col = idx % 8;
+                final sq = _rcToSq(row, col);
+                final fileIdx = 'abcdefgh'.indexOf(sq[0]);
+                final rankIdx = int.parse(sq[1]) - 1;
+                final isLight = (fileIdx + rankIdx) % 2 == 1;
 
-            Color bg = isLight ? widget.palette.light : widget.palette.dark;
-            final isHighlighted = sq == _selectedSq ||
-                sq == widget.lastMoveFrom ||
-                sq == widget.lastMoveTo;
-            if (isHighlighted) {
-              bg = isLight ? widget.palette.highlightLight : widget.palette.highlightDark;
-            }
-            if (sq == checkSq) {
-              bg = SheccColors.dangerRed.withValues(alpha: 0.85);
-            }
+                Color bg = isLight ? widget.palette.light : widget.palette.dark;
+                final isHighlighted = sq == _selectedSq ||
+                    sq == widget.lastMoveFrom ||
+                    sq == widget.lastMoveTo;
+                if (isHighlighted) {
+                  bg = isLight ? widget.palette.highlightLight : widget.palette.highlightDark;
+                }
+                if (sq == checkSq) {
+                  bg = SheccColors.dangerRed.withValues(alpha: 0.85);
+                }
 
-            final piece = widget.game.get(sq);
-            final asset = pieceAssetPath(piece);
-            final isTarget = _legalTargets.contains(sq);
+                final piece = widget.game.get(sq);
+                final asset = pieceAssetPath(piece);
+                final isTarget = _legalTargets.contains(sq);
 
-            return GestureDetector(
-              onTap: () => _handleSquareTap(sq),
-              child: Container(
-                color: bg,
-                child: Stack(
-                  children: [
-                    if (col == 0)
-                      Positioned(
-                        left: 2,
-                        top: 1,
-                        child: Text(
-                          sq[1],
-                          style: TextStyle(
-                            fontSize: 8.5,
-                            fontWeight: FontWeight.w700,
-                            color: isLight ? widget.palette.dark : widget.palette.light,
+                return GestureDetector(
+                  onTap: () => _handleSquareTap(sq),
+                  child: Container(
+                    color: bg,
+                    child: Stack(
+                      children: [
+                        if (col == 0)
+                          Positioned(
+                            left: 2,
+                            top: 1,
+                            child: Text(
+                              sq[1],
+                              style: TextStyle(
+                                fontSize: 8.5,
+                                fontWeight: FontWeight.w700,
+                                color: isLight ? widget.palette.dark : widget.palette.light,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                    if (row == 7)
-                      Positioned(
-                        right: 2,
-                        bottom: 1,
-                        child: Text(
-                          sq[0],
-                          style: TextStyle(
-                            fontSize: 8.5,
-                            fontWeight: FontWeight.w700,
-                            color: isLight ? widget.palette.dark : widget.palette.light,
+                        if (row == 7)
+                          Positioned(
+                            right: 2,
+                            bottom: 1,
+                            child: Text(
+                              sq[0],
+                              style: TextStyle(
+                                fontSize: 8.5,
+                                fontWeight: FontWeight.w700,
+                                color: isLight ? widget.palette.dark : widget.palette.light,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                    if (asset != null)
-                      Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(2.5),
-                          child: Image.asset(asset, fit: BoxFit.contain),
-                        ),
-                      ),
-                    if (isTarget)
-                      Center(
-                        child: Container(
-                          width: piece != null ? 36 : 12,
-                          height: piece != null ? 36 : 12,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: piece != null
-                                ? Colors.transparent
-                                : Colors.black.withValues(alpha: 0.24),
-                            border: piece != null
-                                ? Border.all(color: Colors.black.withValues(alpha: 0.35), width: 3.5)
-                                : null,
+                        if (asset != null)
+                          Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(2.5),
+                              child: Image.asset(asset, fit: BoxFit.contain),
+                            ),
                           ),
-                        ),
-                      ),
-                  ],
+                        if (isTarget)
+                          Center(
+                            child: Container(
+                              width: piece != null ? 36 : 12,
+                              height: piece != null ? 36 : 12,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: piece != null
+                                    ? Colors.transparent
+                                    : Colors.black.withValues(alpha: 0.24),
+                                border: piece != null
+                                    ? Border.all(color: Colors.black.withValues(alpha: 0.35), width: 3.5)
+                                    : null,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+            if (widget.arrowFrom != null && widget.arrowTo != null)
+              IgnorePointer(
+                child: CustomPaint(
+                  painter: _BoardArrowPainter(
+                    fromSq: widget.arrowFrom!,
+                    toSq: widget.arrowTo!,
+                    flipped: widget.flipped,
+                    color: widget.arrowColor,
+                  ),
                 ),
               ),
-            );
-          },
+          ],
         ),
       ),
     );
   }
+}
+
+class _BoardArrowPainter extends CustomPainter {
+  final String fromSq;
+  final String toSq;
+  final bool flipped;
+  final Color color;
+
+  _BoardArrowPainter({
+    required this.fromSq,
+    required this.toSq,
+    required this.flipped,
+    required this.color,
+  });
+
+  Offset _centerFor(String sq, Size size) {
+    if (sq.length < 2) return Offset.zero;
+    final f = 'abcdefgh'.indexOf(sq[0]);
+    final r = int.tryParse(sq[1]);
+    if (f < 0 || r == null) return Offset.zero;
+    final col = flipped ? (7 - f) : f;
+    final row = flipped ? (r - 1) : (8 - r);
+    final cell = size.width / 8.0;
+    return Offset((col + 0.5) * cell, (row + 0.5) * cell);
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final start = _centerFor(fromSq, size);
+    final end = _centerFor(toSq, size);
+    if ((end - start).distance < 4) return;
+
+    final dir = (end - start) / (end - start).distance;
+    final shortenedEnd = end - dir * (size.width / 32.0);
+    final paint = Paint()
+      ..color = color.withValues(alpha: 0.82)
+      ..strokeWidth = size.width * 0.024
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+    canvas.drawLine(start, shortenedEnd, paint);
+
+    final angle = math.atan2(dir.dy, dir.dx);
+    final headLen = size.width * 0.048;
+    final p1 = end - Offset(math.cos(angle - 0.52), math.sin(angle - 0.52)) * headLen;
+    final p2 = end - Offset(math.cos(angle + 0.52), math.sin(angle + 0.52)) * headLen;
+    final head = Path()
+      ..moveTo(end.dx, end.dy)
+      ..lineTo(p1.dx, p1.dy)
+      ..lineTo(p2.dx, p2.dy)
+      ..close();
+    canvas.drawPath(
+      head,
+      Paint()
+        ..color = color.withValues(alpha: 0.90)
+        ..style = PaintingStyle.fill,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _BoardArrowPainter old) =>
+      old.fromSq != fromSq || old.toSq != toSq || old.flipped != flipped || old.color != color;
 }
