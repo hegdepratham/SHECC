@@ -1,105 +1,121 @@
-# SHECC — Personalized Chess Engine (`ptm`) & Desktop App
+# SHECC — Digital Chess Twin (`ptm`), Desktop Studio & Mobile Arena
 
 ![C++20](https://img.shields.io/badge/Engine-C%2B%2B20%20Bitboards-blue)
-![Python](https://img.shields.io/badge/UI%20%26%20Tools-Python%203.10%2B-green)
-![UCI](https://img.shields.io/badge/Protocol-UCI-orange)
+![Python](https://img.shields.io/badge/Desktop%20%26%20Server-Python%203.12%2B-green)
+![Flutter](https://img.shields.io/badge/Mobile-Flutter%20APK-02569B)
+![FastAPI](https://img.shields.io/badge/Realtime-FastAPI%20%2B%20WebSocket-009688)
 ![License](https://img.shields.io/badge/License-MIT-lightgrey)
 
-**SHECC** is a standalone Chess.com-styled desktop chess application powered by **`ptm`**, a custom C++20 UCI chess engine built from scratch and calibrated to mimic your openings, playing style, and human accuracy from your Chess.com history.
+**SHECC** is an end-to-end chess platform built around **`ptm`**, a custom C++20 UCI chess engine and calibrated Digital Chess Twin trained on real **Chess.com + Lichess** games. It ships as:
+1. **`Shecc.exe`** — Standalone Windows Desktop Studio (Obsidian UI, local analysis, board editor, `ptm` training & DNA dashboard).
+2. **`Shecc_Mobile.apk`** — Android app for **Online 1v1**, friend challenges, live spectatorship, `200→2700` bots, read-only `ptm` bots, live analysis, and personal mistake puzzles.
+3. **FastAPI + WebSocket Backend (`server/`)** — Containerized API powering auth, matchmaking, anti-inflation Elo, post-game engine review, and stateless bot inference.
 
 ---
 
 ## Features
 
-- **Home Dashboard & 4 Modes:**
-  - **Play vs `ptm` Bot:** Play as White or Black with your personalized opening book and style profile (or toggle **Clone Style & Book** off for full engine strength).
-  - **2 Players (Pass & Play):** Local two-player board with optional **Auto-Flip** and **Lock Board Side**.
-  - **Analysis Board:** Live evaluation bar across all moves, best-move arrow, SAN move list navigation (`|<`, `<`, `>`, `>|`), and FEN import/export.
-  - **Board Editor:** Freely place or erase pieces on any square, set turn & castling rights, and launch Play vs Bot, 2P, or Analysis from your custom setup.
-- **Chess.com-Inspired Board & UX:**
-  - Anti-aliased Staunton piece PNGs with soft drop shadows and switchable board themes (**Green**, **Walnut**, **Blue**).
-  - All-64 square labels (`a1`–`h8`), last-move highlights + arrows, and **right-click drag** custom arrows / right-click square circles.
-  - Interactive **`ⓘ` tooltips** explaining every setting and control.
-  - Exact Chess.com draw & game-over rules (Checkmate, Stalemate, Threefold Repetition, 50-Move Rule, Insufficient Material).
-- **Auto-Sync & Duplicate-Free Learning:**
-  - Matches played locally against `ptm` automatically update your opening book and style profile without duplicates.
-  - One-click **Sync Chess.com** on the Home Page incrementally fetches new games from your configured Chess.com accounts.
+### Desktop Studio (`Shecc.exe`)
+- **2-Tab Studio Workspace (`Play` + `ptm`):** Responsive, minimizable Tkinter/Pillow desktop UI with switchable board palettes.
+- **Modes on `Play`:**
+  - **Play vs `ptm` Twin / Stronger Self:** Play against your personalized Chess.com + Lichess repertoire, human accuracy profile, and advantage-consolidation guardrails.
+  - **Analysis Board:** Live evaluation bar across all moves, best-move arrows, right-click square annotations, SAN move navigation, and FEN import/export.
+  - **Board Editor:** Freely place/erase pieces, configure turn/castling rights, and jump directly into Analysis or Bot play.
+  - **Fix My Mistakes:** Interactive puzzle trainer generated from blunders in your recent Chess.com and Lichess games.
+  - **Offline Pass & Play:** Local two-player board with auto-flip and Chess.com draw/termination rules.
+- **Profile, Sync & Calibration on `ptm`:**
+  - **One-Click Incremental Sync:** Fetches new games from Chess.com and Lichess (`hptm9`) with SHA1 deduplication, **150-day recency decay**, and a strict **`<= 10%` friend-influence cap**.
+  - **Quick Feedback Loop & DNA Stats:** Log feedback (`Like Me`, `Strong`, `Weak`, `Blunder`) and view Clone Fidelity (`Top-1` / `Top-3`) alongside live move rationale (`memory_explain.py`).
+
+### Mobile App (`Shecc_Mobile.apk`) & Multiplayer Server (`server/`)
+- **Online 1v1 (`3+0` & `10+0`) & Live Spectatorship:** Challenge friends directly (with live online indicators) or enter open lobbies with real-time WebSocket clocks, draw offers, resignations, and live match watching.
+- **Anti-Inflation Elo & Post-Game Review:** Hard **`400` Elo floor** plus rolling ACPL performance caps preventing rating inflation, paired with move-by-move classifications (`Brilliant`, `Great`, `Best`, `Excellent`, `Good`, `Inaccuracy`, `Mistake`, `Miss`, `Blunder`).
+- **Playground & Read-Only `ptm` Bots:**
+  - **`ptm Chess DNA` card** showing trait bars (`Aggression`, `Queen Trades`, `Castling`, `Captures`), recent Elo, and Clone Fidelity.
+  - **Play `ptm (Clone Twin)` / `ptm (Stronger Self)`** (strictly isolated/read-only on the server) plus a **`200→2700` (+300 step)** engine bot ladder, complete with live rationale and quick feedback pills.
+  - **Analysis Board, Board Editor, Offline 1v1 & `Fix My Mistakes`**, including a live eval bar and best-move vector arrows.
+- **Security Hardening:** `PBKDF2-SHA256` (`310,000` iterations), Email OTP signup/recovery with lockout protection, JWT `token_version` revocation, Pillow EXIF-stripped PFP uploads, rate limiting, and encrypted mobile token storage (`flutter_secure_storage`).
 
 ---
 
-## How the `ptm` Hybrid Engine Works
+## How the `ptm` Digital Chess Twin Works
 
-1. **Opening Memory (`data/opening_book.tsv`):** In the first 24 plies, `ptm` probes your Zobrist-hashed opening book and samples moves proportionally to how often you played them.
-2. **Style-Weighted Evaluation (`engine/src/eval.cpp`):** Out of book, a PeSTO-style tapered evaluation is tilted using style multipliers extracted from your PGNs (`aggression`, `trade_bias`, `knight_bias`, `bishop_bias`, `castling_bonus`, `pawn_advance`).
-3. **Humanized Search (`engine/src/search.cpp`):** Instead of cold engine perfection, `ptm` runs Multi-PV Iterative Deepening + Alpha-Beta + Quiescence search and samples among top candidates via Softmax temperature calibrated to your games.
+1. **Opening Repertoire Memory (`data/opening_book.tsv`):** In the first 24 plies, `ptm` probes Zobrist-indexed four-field FENs from recent Chess.com and Lichess games, weighting recent games higher while capping friend styles at `<= 10%`.
+2. **Context-Calibrated Policy (`tools/move_selector.py`, `tools/context_model.py`):** Blends human move-feature log-probabilities, book frequency, and centipawn evaluation normalized with temperature `tau_cp`.
+3. **Advantage-Consolidation & Queen-Hang Guardrails:** Prevents sudden late-game collapses when ahead or in endgames while preserving natural human inaccuracies.
+4. **Evidence-Grounded Rationale (`tools/memory_explain.py`):** Traces bot recommendations back to exact historical game counts, candidate probabilities, and centipawn deltas rather than synthetic explanations.
 
 ---
 
 ## Quick Start
 
-### Option 1: Download Standalone `Shecc.exe` (Windows)
-Grab the latest `Shecc.exe` from the repository **Releases** page and double-click to play—no Python or compiler installation required.
+### Option 1: Download Prebuilt Binaries
+Grab **`Shecc.exe`** (Windows Desktop) and **`Shecc_Mobile.apk`** (Android) directly from the [GitHub Releases](https://github.com/hegdepratham/SHECC/releases) page.
 
-### Option 2: Run From Source (Windows / PowerShell)
+### Option 2: Run Desktop & Tests From Source (Windows / PowerShell)
 ```powershell
 # 1. Install Python dependencies
-pip install -r tools/requirements.txt
+pip install -r tools/requirements.txt -r server/requirements.txt
 
 # 2. Compile the C++20 UCI engine
 g++ -std=c++20 -O3 -march=native -Iengine/src engine/src/*.cpp -o chess_clone.exe
 
-# 3. Verify move generation (14/14 Perft cases)
+# 3. Verify move generation (14/14 Perft cases) and Python/Server test suites (35 tests)
 .\chess_clone.exe --perft
+pytest tests/ server/tests/ -v
 
-# 4. Launch SHECC
+# 4. Launch Desktop Studio
 python tools/chess_ui.py
 ```
 
-### Build Single-File `Shecc.exe`
+### Build Releases Locally
 ```powershell
+# Single-file Windows Shecc.exe
 pip install pyinstaller
 .\build_exe.bat
+
+# Android release APK
+cd mobile
+flutter pub get
+flutter analyze --no-fatal-infos
+flutter test
+flutter build apk --release
 ```
 
----
-
-## Customizing With Your Own Chess.com Games
-
-Fetch games for your own usernames and rebuild your profile from CLI:
-
-```powershell
-# Fetch all standard games for one or more Chess.com accounts
-python tools/fetch_pgns.py --players YourUsername1 YourUsername2 --out data/my_games.pgn
-
-# Rebuild opening book and style profile (optional: --stockfish path\to\stockfish.exe)
-python tools/build_profile.py --pgn data/my_games.pgn --targets YourUsername1 YourUsername2 --player-name ptm
-```
-
-*(You can also edit tracked accounts and click **Sync Chess.com** directly from the SHECC Home Page.)*
+### Server Deployment
+The FastAPI + WebSocket backend packages the C++20 engine and Python runtime inside [Dockerfile](Dockerfile). See [DEPLOY_FREE.md](DEPLOY_FREE.md) for free-tier cloud setup (Render + SMTP email OTP).
 
 ---
 
 ## Project Structure
 
 ```text
-├── engine/src/          # C++20 bitboard chess engine (Magic bitboards, Zobrist, TT, Multi-PV, UCI)
+├── engine/src/              # C++20 bitboard UCI engine (magic bitboards, Zobrist, TT, Multi-PV)
 ├── tools/
-│   ├── chess_ui.py      # SHECC desktop UI (Tkinter + Pillow + python-chess)
-│   ├── chess_db.py      # Incremental compressed game DB, dedup, weighted profiler & Chess.com sync
-│   ├── fetch_pgns.py    # Standalone Chess.com PGN archive fetcher
-│   ├── build_profile.py # CLI PGN-to-profile generator
-│   └── generate_pieces.py # Renders anti-aliased Staunton piece PNGs
-├── assets/pieces/       # 12 RGBA piece sprites (wP..bK)
-├── data/                # opening_book.tsv, style_profile.json, db_state.json.gz
-├── CMakeLists.txt       # CMake build config for engine
-├── build_exe.bat        # One-click single-file Shecc.exe builder
-└── launch_ui.bat        # Launch SHECC from source
+│   ├── chess_ui.py          # SHECC Desktop Studio UI (Play + ptm tabs, Analysis, Editor, Puzzles)
+│   ├── chess_db.py          # Incremental compressed DB, SHA1 dedup, recency & friend-cap weighting
+│   ├── fetch_pgns.py        # Chess.com & Lichess PGN archive fetcher
+│   ├── build_profile.py     # PGN-to-book & style_profile generator
+│   ├── move_selector.py     # Calibrated selector with consolidation guardrails & mistake imitation
+│   ├── context_model.py     # 17-feature positional context & mistake fingerprinting
+│   ├── memory_explain.py    # Position-memory & move rationale tracer
+│   ├── feedback_calibrator.py # Online feedback calibration & pacing adjustments
+│   ├── mistake_trainer.py   # Recent blunder puzzle miner & grader
+│   ├── evaluate_clone.py    # Held-out move-imitation fidelity evaluator
+│   └── profile_lifecycle.py # Schema migration, rollback, backup & drift gates
+├── server/                  # FastAPI + SQLAlchemy + WebSocket 1v1, matchmaking, bots & game review
+├── mobile/                  # Flutter Android app (Online 1v1, DNA card, Analysis, Puzzles, Secure JWT)
+├── tests/ & server/tests/   # Automated pytest suites for twin fidelity, guardrails, auth & 1v1
+├── .github/workflows/ci.yml # Automated CI (C++20 Perft, pytest & Flutter analyze/test)
+├── Dockerfile               # Production container build for Render / Docker hosts
+├── CHANGELOG.md             # Release history
+└── build_exe.bat            # One-click single-file Shecc.exe builder
 ```
 
 ---
 
 ## Fair Play Notice
-SHECC and `ptm` are built for **offline play, analysis, and local training**. Do not use any chess engine or bot against human opponents on Chess.com or other platforms where external assistance is prohibited.
+SHECC and `ptm` are built for **offline training, personal game review, and consenting online matches inside the SHECC arena**. Do not use engines or bots on Chess.com, Lichess, or other platforms where external assistance is prohibited.
 
 ## License
-[MIT](LICENSE)
+[MIT](LICENSE) | See [CHANGELOG.md](CHANGELOG.md) for release notes.
