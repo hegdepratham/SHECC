@@ -180,7 +180,8 @@ def test_bot_ladder_ptm_isolation_and_game_review(tmp_path: Path) -> None:
     dna = r_dna.json()
     assert dna["player_name"] == "ptm"
     assert "traits" in dna and "aggression" in dna["traits"]
-    assert "fidelity" in dna
+    assert dna.get("fidelity", {}).get("top1_pct") is not None
+    assert dna.get("fidelity", {}).get("top3_pct") is not None
 
     r_mis = client.get("/ptm/mistakes")
     assert r_mis.status_code == 200

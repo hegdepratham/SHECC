@@ -105,10 +105,14 @@ def get_ptm_dna() -> dict:
     if report_p.exists():
         try:
             rep = json.loads(report_p.read_text(encoding="utf-8"))
+            chrono = rep.get("splits", {}).get("chrono", {})
             im = (
-                rep.get("splits", {})
-                .get("chrono", {})
-                .get("selector", {})
+                chrono.get("phase3_modes", {})
+                .get("modes", {})
+                .get("clone_context", {})
+                .get("imitation", {})
+            ) or (
+                chrono.get("selector", {})
                 .get("clone_context", {})
                 .get("imitation", {})
             )
