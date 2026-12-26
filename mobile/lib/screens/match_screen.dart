@@ -1091,7 +1091,8 @@ class _MatchScreenState extends State<MatchScreen> {
   }
 
   Widget _buildBotRationaleAndFeedbackCard() {
-    final isPtm = widget.botId == 'ptm_clone' || widget.botId == 'ptm_stronger';
+    final isAdminPtm = widget.currentUser['role'] == 'admin' && widget.currentUser['username'] == 'ptm';
+    final isPtm = isAdminPtm && (widget.botId == 'ptm_clone' || widget.botId == 'ptm_stronger');
     const votes = [
       ('like_me', '👍 Like Me'),
       ('too_strong', '⚡ Strong'),

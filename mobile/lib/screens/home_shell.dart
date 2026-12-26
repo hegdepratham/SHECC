@@ -106,11 +106,9 @@ class _HomeShellState extends State<HomeShell> {
       final bots = await widget.api.getBots();
       if (mounted) setState(() => _bots = bots);
     } catch (_) {}
-    try {
-      final dna = await widget.api.getPtmDna();
-      if (mounted) setState(() => _ptmDna = dna);
-    } catch (_) {}
   }
+
+  bool get _isAdminPtm => _signedIn && _me?['role'] == 'admin' && _me?['username'] == 'ptm';
 
   Future<void> _loadSignedInData() async {
     if (widget.api.token == null) return;
@@ -121,11 +119,19 @@ class _HomeShellState extends State<HomeShell> {
       setState(() => _me = me);
       _connectPresence();
       await _refreshChallengeData();
+      if (me['role'] == 'admin' && me['username'] == 'ptm') {
+        try {
+          final dna = await widget.api.getPtmDna();
+          if (mounted) setState(() => _ptmDna = dna);
+        } catch (_) {}
+      } else if (mounted) {
+        setState(() => _ptmDna = null);
+      }
     } on ApiException catch (e) {
       if (e.statusCode == 401) {
         await widget.api.setToken(null);
         _disconnectPresence();
-        if (mounted) setState(() => _me = null);
+        if (mounted) setState(() { _me = null; _ptmDna = null; });
       }
     } catch (_) {
       // Offline / transient network error: keep saved token intact.
@@ -236,9 +242,9 @@ class _HomeShellState extends State<HomeShell> {
         label: 'Play',
       ),
       NavigationDestination(
-        icon: Icon(Icons.school_outlined),
-        selectedIcon: Icon(Icons.school_rounded, color: SheccColors.accentCyan),
-        label: 'Learn',
+        icon: Icon(Icons.build_outlined),
+        selectedIcon: Icon(Icons.build_rounded, color: SheccColors.accentBlue),
+        label: 'Tools',
       ),
       NavigationDestination(
         icon: Icon(Icons.person_outline),
@@ -271,7 +277,7 @@ class _HomeShellState extends State<HomeShell> {
                         destinations: const [
                           NavigationRailDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: Text('Home')),
                           NavigationRailDestination(icon: Icon(Icons.flash_on_outlined), selectedIcon: Icon(Icons.flash_on_rounded), label: Text('Play')),
-                          NavigationRailDestination(icon: Icon(Icons.school_outlined), selectedIcon: Icon(Icons.school_rounded), label: Text('Learn')),
+                          NavigationRailDestination(icon: Icon(Icons.build_outlined), selectedIcon: Icon(Icons.build_rounded), label: Text('Tools')),
                           NavigationRailDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person_rounded), label: Text('Account')),
                         ],
                       ),
@@ -371,77 +377,60 @@ class _HomeShellState extends State<HomeShell> {
         child: Text(label, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 11, color: col)),
       );
 
-  // ---------------- TAB 0: HOME (OFFLINE-FIRST) ----------------
+  // ---------------- TAB 0: HOME (CLEAN & FOCUSED PLAY) ----------------
   Widget _buildHomeTab() {
     final ptmBots = _bots.where((b) => b['category'] == 'clone').toList();
     final ladderBots = _bots.where((b) => b['category'] == 'ladder').toList();
 
     return ListView(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       children: [
-        const Text('Play & Tools (Offline Ready)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-        const SizedBox(height: 8),
-        GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 8,
-          crossAxisSpacing: 8,
-          childAspectRatio: 1.55,
+        const Text('Play a Game', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+        const SizedBox(height: 10),
+        Row(
           children: [
-            _toolTile(
-              icon: Icons.people_outline,
-              label: 'Offline 1v1',
-              color: SheccColors.onlineGreen,
-              onTap: () => _openTool(MatchMode.offline1v1, 'Offline 1v1 (Pass & Play)'),
+            Expanded(
+              child: _toolTile(
+                icon: Icons.people_outline,
+                label: 'Offline 1v1',
+                color: SheccColors.onlineGreen,
+                onTap: () => _openTool(MatchMode.offline1v1, 'Offline 1v1 (Pass & Play)'),
+              ),
             ),
-            _toolTile(
-              icon: Icons.analytics_outlined,
-              label: 'Analysis Board',
-              color: SheccColors.accentCyan,
-              onTap: () => _openTool(MatchMode.analysis, 'Analysis Board'),
-            ),
-            _toolTile(
-              icon: Icons.dashboard_customize_outlined,
-              label: 'Board Editor',
-              color: SheccColors.accentAmber,
-              onTap: () => _openTool(MatchMode.boardEditor, 'Board Editor'),
-            ),
-            _toolTile(
-              icon: Icons.track_changes_outlined,
-              label: 'Fix My Mistakes',
-              color: SheccColors.dangerRed,
-              onTap: _launchFixMyMistakes,
+            const SizedBox(width: 10),
+            Expanded(
+              child: _toolTile(
+                icon: Icons.flash_on_outlined,
+                label: 'Online Arena',
+                color: SheccColors.accentBlue,
+                onTap: () => setState(() => _tabIndex = 1),
+              ),
             ),
           ],
         ),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: Row(
-              children: [
-                const Text('Play bots as:', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                const Spacer(),
-                ChoiceChip(
-                  label: const Text('White'),
-                  selected: _botColor == 'white',
-                  onSelected: (_) => setState(() => _botColor = 'white'),
-                ),
-                const SizedBox(width: 8),
-                ChoiceChip(
-                  label: const Text('Black'),
-                  selected: _botColor == 'black',
-                  onSelected: (_) => setState(() => _botColor = 'black'),
-                ),
-              ],
+        const SizedBox(height: 18),
+        Row(
+          children: [
+            const Expanded(
+              child: Text('Play vs Bots', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
             ),
-          ),
+            ChoiceChip(
+              visualDensity: VisualDensity.compact,
+              label: const Text('White', style: TextStyle(fontSize: 11.5)),
+              selected: _botColor == 'white',
+              onSelected: (_) => setState(() => _botColor = 'white'),
+            ),
+            const SizedBox(width: 6),
+            ChoiceChip(
+              visualDensity: VisualDensity.compact,
+              label: const Text('Black', style: TextStyle(fontSize: 11.5)),
+              selected: _botColor == 'black',
+              onSelected: (_) => setState(() => _botColor = 'black'),
+            ),
+          ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         if (ptmBots.isNotEmpty) ...[
-          const Text('ptm Digital Chess Twin', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-          const SizedBox(height: 6),
           ...ptmBots.map((b) => Card(
                 child: ListTile(
                   leading: CircleAvatar(
@@ -704,30 +693,18 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  // ---------------- TAB 2: LEARN (DNA / PUZZLES / ANALYSIS) ----------------
+  // ---------------- TAB 2: TOOLS (NO DUPLICATES, PRIVATE MISTAKES) ----------------
   Widget _buildLearnTab() {
     return ListView(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       children: [
-        if (_ptmDna != null) ...[
-          _buildPtmDnaCard(),
-          const SizedBox(height: 10),
-        ],
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.track_changes_outlined, color: SheccColors.dangerRed, size: 30),
-            title: const Text('Fix My Mistakes', style: TextStyle(fontWeight: FontWeight.w800)),
-            subtitle: const Text('Train on real blunders from recent games'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: _launchFixMyMistakes,
-          ),
-        ),
-        const SizedBox(height: 6),
+        const Text('Analysis & Training Tools', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+        const SizedBox(height: 10),
         Card(
           child: ListTile(
             leading: const Icon(Icons.analytics_outlined, color: SheccColors.accentCyan, size: 30),
             title: const Text('Analysis Board', style: TextStyle(fontWeight: FontWeight.w800)),
-            subtitle: const Text('Live eval bar + best-move arrow'),
+            subtitle: const Text('Depth-14 Stockfish eval bar & best-move arrow'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _openTool(MatchMode.analysis, 'Analysis Board'),
           ),
@@ -742,6 +719,24 @@ class _HomeShellState extends State<HomeShell> {
             onTap: () => _openTool(MatchMode.boardEditor, 'Board Editor'),
           ),
         ),
+        const SizedBox(height: 6),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.track_changes_outlined, color: SheccColors.dangerRed, size: 30),
+            title: const Text('My Mistakes', style: TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: Text(_signedIn
+                ? 'Private puzzles mined from your own reviewed games'
+                : 'Sign in on Account to train on your own mistakes'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _launchFixMyMistakes,
+          ),
+        ),
+        if (_isAdminPtm && _ptmDna != null) ...[
+          const SizedBox(height: 14),
+          const Text('Admin Only', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: SheccColors.accentAmber)),
+          const SizedBox(height: 4),
+          _buildPtmDnaCard(),
+        ],
       ],
     );
   }
@@ -960,12 +955,19 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Future<void> _launchFixMyMistakes() async {
+    if (!_signedIn) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Sign in on the Account tab to train on your own mistakes.')),
+      );
+      setState(() => _tabIndex = 3);
+      return;
+    }
     try {
-      final puzzles = await widget.api.getMistakePuzzles();
+      final puzzles = await widget.api.getMyMistakes();
       if (!mounted) return;
       if (puzzles.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No mistake puzzles available right now.')),
+          const SnackBar(content: Text('No reviewed mistakes yet — run Game Review on your games first!')),
         );
         return;
       }
@@ -975,8 +977,8 @@ class _HomeShellState extends State<HomeShell> {
           builder: (_) => MatchScreen(
             api: widget.api,
             mode: MatchMode.puzzle,
-            title: 'Fix My Mistakes',
-            currentUser: _me ?? _guestUser,
+            title: 'My Mistakes',
+            currentUser: _me!,
             puzzles: puzzles,
             oneHandMode: _oneHandMode,
           ),
@@ -985,7 +987,7 @@ class _HomeShellState extends State<HomeShell> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not load puzzles right now: $e')),
+          SnackBar(content: Text('Could not load your mistakes right now: $e')),
         );
       }
     }
@@ -999,15 +1001,18 @@ class _HomeShellState extends State<HomeShell> {
   }) =>
       Card(
         child: InkWell(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(10),
           onTap: onTap,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 30, color: color),
-              const SizedBox(height: 6),
-              Text(label, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-            ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 10),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 30, color: color),
+                const SizedBox(height: 8),
+                Text(label, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+              ],
+            ),
           ),
         ),
       );

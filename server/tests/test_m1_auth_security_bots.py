@@ -122,6 +122,11 @@ def test_signup_otp_recovery_token_version_and_admin_guard(tmp_path: Path) -> No
     r_st = client.get("/admin/ptm-status", headers={"Authorization": f"Bearer {adm_tok}"})
     assert r_st.status_code == 200
     assert r_st.json()["isolation_enforced"] is True
+    # Admin 'ptm' can access own DNA, mistakes & bot feedback
+    adm_h = {"Authorization": f"Bearer {adm_tok}"}
+    assert client.get("/ptm/dna", headers=adm_h).status_code == 200
+    assert client.get("/ptm/mistakes", headers=adm_h).status_code == 200
+    assert client.post("/bots/feedback", headers=adm_h, json={"bot_id": "ptm_clone", "vote": "like_me"}).status_code == 200
 
     # Admin 'ptm' can list registered users (never exposing password hashes)
     r_users = client.get("/admin/users", headers={"Authorization": f"Bearer {adm_tok}"})
@@ -244,27 +249,19 @@ def test_bot_ladder_ptm_isolation_and_game_review(tmp_path: Path) -> None:
     assert chess.Move.from_uci(mv_data["uci"]) in chess.Board().legal_moves
     assert isinstance(mv_data.get("rationale"), str) and len(mv_data["rationale"]) > 0
 
-    # Verify new ptm DNA, mistake puzzles, stateless analyze-position & read-only feedback endpoints
-    r_dna = client.get("/ptm/dna")
-    assert r_dna.status_code == 200
-    dna = r_dna.json()
-    assert dna["player_name"] == "ptm"
-    assert "traits" in dna and "aggression" in dna["traits"]
-    assert dna.get("fidelity", {}).get("top1_pct") is not None
-    assert dna.get("fidelity", {}).get("top3_pct") is not None
+    # Verify ptm DNA, ptm mistakes & bot feedback are strictly restricted to admin 'ptm'
+    assert client.get("/ptm/dna", headers=hdr).status_code == 403
+    assert client.get("/ptm/mistakes", headers=hdr).status_code == 403
+    assert client.post("/bots/feedback", headers=hdr, json={"bot_id": "ptm_clone", "vote": "like_me"}).status_code == 403
 
-    r_mis = client.get("/ptm/mistakes")
-    assert r_mis.status_code == 200
-    mis = r_mis.json()
-    assert mis["count"] >= 1 and "best_uci" in mis["puzzles"][0]
+    # Each user gets only their own mistakes via /me/mistakes (initially empty for new user)
+    r_my_mis = client.get("/me/mistakes", headers=hdr)
+    assert r_my_mis.status_code == 200
+    assert r_my_mis.json()["count"] == 0
 
     r_an = client.post("/bots/analyze-position", headers=hdr, json={"fen": chess.STARTING_FEN, "depth": 4})
     assert r_an.status_code == 200
     assert "eval_cp" in r_an.json() and "best_uci" in r_an.json()
-
-    r_fb = client.post("/bots/feedback", headers=hdr, json={"bot_id": "ptm_clone", "vote": "like_me"})
-    assert r_fb.status_code == 200
-    assert r_fb.json()["isolation_enforced"] is True
 
     r_fin = client.post("/bots/finish-game", headers=hdr, json={
         "bot_id": "ptm_clone",

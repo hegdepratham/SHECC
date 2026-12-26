@@ -313,10 +313,15 @@ class SheccApiClient {
       _post('/games/$gameId/review', {});
 
   // ---------------- ptm Digital Twin & Training ----------------
-  Future<Map<String, dynamic>> getPtmDna() => _get('/ptm/dna', auth: false);
+  Future<Map<String, dynamic>> getPtmDna() => _get('/ptm/dna', auth: true);
 
   Future<List<dynamic>> getMistakePuzzles({int limit = 30}) async {
-    final r = await _get('/ptm/mistakes?limit=$limit', auth: false);
+    final r = await _get('/ptm/mistakes?limit=$limit', auth: true);
+    return (r['puzzles'] as List<dynamic>?) ?? [];
+  }
+
+  Future<List<dynamic>> getMyMistakes({int limit = 30}) async {
+    final r = await _get('/me/mistakes?limit=$limit', auth: true);
     return (r['puzzles'] as List<dynamic>?) ?? [];
   }
 

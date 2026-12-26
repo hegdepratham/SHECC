@@ -215,7 +215,7 @@ void main() {
           title: 'ptm (Clone Twin)',
           botId: 'ptm_clone',
           humanColor: 'white',
-          currentUser: const {'id': 'u1', 'username': 'ptm', 'elo_blitz': 840},
+          currentUser: const {'id': 'u1', 'username': 'ptm', 'role': 'admin', 'elo_blitz': 840},
         ),
       ),
     );

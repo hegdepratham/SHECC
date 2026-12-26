@@ -783,12 +783,84 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"bots": BOT_CATALOG}
 
     @app.get("/ptm/dna")
-    def read_ptm_dna() -> dict:
+    def read_ptm_dna(user: User = Depends(get_current_user)) -> dict:
+        if user.role != "admin" or user.username != "ptm":
+            raise HTTPException(status_code=403, detail="Admin access restricted to ptm.")
         return get_ptm_dna()
 
     @app.get("/ptm/mistakes")
-    def read_ptm_mistakes(limit: int = 30) -> dict:
+    def read_ptm_mistakes(limit: int = 30, user: User = Depends(get_current_user)) -> dict:
+        if user.role != "admin" or user.username != "ptm":
+            raise HTTPException(status_code=403, detail="Admin access restricted to ptm.")
         puzzles = get_mistake_puzzles()[: max(1, min(50, limit))]
+        return {"count": len(puzzles), "puzzles": puzzles}
+
+    @app.get("/me/mistakes")
+    def read_my_mistakes(
+        limit: int = 30,
+        user: User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        cap = max(1, min(50, limit))
+        puzzles: list[dict] = []
+        # Mine mistakes strictly from this user's own reviewed games.
+        rows = db.scalars(
+            select(Game)
+            .where(or_(Game.white_user_id == user.id, Game.black_user_id == user.id))
+            .order_by(Game.created_at.desc())
+            .limit(40)
+        ).all()
+        for g in rows:
+            if len(puzzles) >= cap:
+                break
+            rev = db.get(GameReview, g.id)
+            if rev is None:
+                continue
+            my_color = "white" if g.white_user_id == user.id else "black"
+            opp_id = g.black_user_id if my_color == "white" else g.white_user_id
+            opp_user = db.get(User, opp_id) if opp_id else None
+            opp_name = opp_user.username if opp_user else (g.bot_id or "opponent")
+            moves_uci = [u for u in g.moves_uci.split() if u]
+            plies = json.loads(rev.ply_analysis_json)
+            b = chess.Board()
+            for idx, p in enumerate(plies):
+                if idx >= len(moves_uci):
+                    break
+                fen_before = b.fen()
+                lbl = str(p.get("label", ""))
+                col = str(p.get("color", "")).lower()
+                if col == my_color and lbl in ("Blunder", "Mistake", "Miss") and p.get("best_uci"):
+                    phase = "opening" if idx < 16 else ("endgame" if idx >= 56 else "middlegame")
+                    best_mv = None
+                    try:
+                        bm = chess.Move.from_uci(p["best_uci"])
+                        if bm in b.legal_moves:
+                            best_mv = b.san(bm)
+                    except Exception:
+                        pass
+                    puzzles.append({
+                        "id": f"{g.id}_{idx}",
+                        "fen": fen_before,
+                        "turn": my_color,
+                        "ply": idx,
+                        "phase": phase,
+                        "played_san": p.get("san", moves_uci[idx]),
+                        "best_uci": p["best_uci"],
+                        "best_san": best_mv or p["best_uci"],
+                        "cp_loss": round(float(p.get("cp_loss", 0.0)), 1),
+                        "opponent": opp_name,
+                        "date": g.created_at.strftime("%Y.%m.%d"),
+                    })
+                    if len(puzzles) >= cap:
+                        break
+                try:
+                    b.push(chess.Move.from_uci(moves_uci[idx]))
+                except Exception:
+                    break
+
+        # Admin 'ptm' also includes personal Chess.com / Lichess mined puzzles.
+        if user.role == "admin" and user.username == "ptm" and len(puzzles) < cap:
+            puzzles.extend(get_mistake_puzzles()[: cap - len(puzzles)])
         return {"count": len(puzzles), "puzzles": puzzles}
 
     @app.post("/bots/analyze-position")
@@ -802,6 +874,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/bots/feedback")
     def submit_bot_feedback(body: BotFeedbackIn, user: User = Depends(get_current_user)) -> dict:
+        if user.role != "admin" or user.username != "ptm":
+            raise HTTPException(status_code=403, detail="Bot feedback is restricted to admin ptm.")
         if body.bot_id not in BOT_BY_ID:
             raise HTTPException(status_code=400, detail="Unknown bot_id.")
         valid_votes = {"like_me", "too_strong", "too_weak", "blunder"}
