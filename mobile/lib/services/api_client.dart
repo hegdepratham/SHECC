@@ -14,11 +14,13 @@ class ApiException implements Exception {
 }
 
 class SheccApiClient {
+  static const String appVersion = '3.3.0';
   static const String _kBaseUrlKey = 'shecc_base_url';
   static const String _kTokenKey = 'shecc_jwt_token';
   static const FlutterSecureStorage _secureStorage = FlutterSecureStorage(
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
   );
+  void Function(String message, String updateUrl)? onUpdateRequired;
 
   static const String defaultProductionUrl = 'https://shecc-server.onrender.com';
 
@@ -88,7 +90,10 @@ class SheccApiClient {
   }
 
   Map<String, String> _headers({bool auth = true}) {
-    final h = <String, String>{'Content-Type': 'application/json'};
+    final h = <String, String>{
+      'Content-Type': 'application/json',
+      'X-Shecc-App-Version': appVersion,
+    };
     if (auth && token != null) {
       h['Authorization'] = 'Bearer $token';
     }
@@ -112,8 +117,16 @@ class SheccApiClient {
     final msg = (body is Map && body['detail'] != null)
         ? body['detail'].toString()
         : 'HTTP ${res.statusCode}';
+    if (res.statusCode == 426 && onUpdateRequired != null) {
+      final url = (body is Map && body['update_url'] != null)
+          ? body['update_url'].toString()
+          : 'https://github.com/hegdepratham/SHECC/releases/latest';
+      onUpdateRequired!(msg, url);
+    }
     throw ApiException(res.statusCode, msg);
   }
+
+  Future<Map<String, dynamic>> getAppVersion() => _get('/app/version', auth: false);
 
   Future<Map<String, dynamic>> _get(String path, {bool auth = true}) async {
     final res = await http
@@ -187,6 +200,14 @@ class SheccApiClient {
     return res;
   }
 
+  Future<Map<String, dynamic>> refreshSession() async {
+    final res = await _post('/auth/refresh', {});
+    if (res['access_token'] != null) {
+      await setToken(res['access_token'].toString(), persist: true);
+    }
+    return res;
+  }
+
   Future<Map<String, dynamic>> recoverRequest(String email) =>
       _post('/auth/recover/request', {'email': email}, auth: false);
 
@@ -225,6 +246,14 @@ class SheccApiClient {
       _post('/friends/$fid/accept', {});
   Future<Map<String, dynamic>> declineFriend(String fid) =>
       _post('/friends/$fid/decline', {});
+
+  Future<Map<String, dynamic>> getUserProfile(String username) =>
+      _get('/users/${Uri.encodeComponent(username)}');
+
+  Future<List<dynamic>> getUserGames(String username) async {
+    final r = await _get('/users/${Uri.encodeComponent(username)}/games');
+    return (r['games'] as List<dynamic>?) ?? [];
+  }
 
   Future<Map<String, dynamic>> getChallenges() => _get('/challenges');
   Future<Map<String, dynamic>> createChallenge(

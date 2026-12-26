@@ -23,8 +23,12 @@ class Settings:
     resend_api_key: str = ""
     auto_verify_signup: bool = False
     otp_ttl_seconds: int = 600
-    jwt_ttl_seconds: int = 1800
+    jwt_ttl_seconds: int = 30 * 24 * 3600
     max_pfp_bytes: int = 512 * 1024
+    min_app_version: str = "3.3.0"
+    latest_app_version: str = "3.3.0"
+    update_url: str = "https://github.com/hegdepratham/SHECC/releases/latest"
+    review_depth: int = 10
 
 
 def load_settings() -> Settings:
@@ -67,4 +71,9 @@ def load_settings() -> Settings:
         analysis_engine_bin=eng_bin,
         resend_api_key=os.getenv("SHECC_RESEND_API_KEY", "").strip(),
         auto_verify_signup=os.getenv("SHECC_AUTO_VERIFY_SIGNUP", "").strip().lower() in ("1", "true", "yes"),
+        jwt_ttl_seconds=max(300, int(os.getenv("SHECC_JWT_TTL_SECONDS", str(30 * 24 * 3600)))),
+        min_app_version=os.getenv("SHECC_MIN_APP_VERSION", "3.3.0").strip(),
+        latest_app_version=os.getenv("SHECC_LATEST_APP_VERSION", "3.3.0").strip(),
+        update_url=os.getenv("SHECC_UPDATE_URL", "https://github.com/hegdepratham/SHECC/releases/latest").strip(),
+        review_depth=max(4, min(14, int(os.getenv("SHECC_REVIEW_DEPTH", "10")))),
     )

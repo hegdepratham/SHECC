@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import '../services/api_client.dart';
 import '../theme.dart';
 import '../widgets/chess_avatar.dart';
+import 'friend_profile_screen.dart';
 import 'match_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -301,6 +302,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                     ..._friends.map((f) => ListTile(
                           dense: true,
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => FriendProfileScreen(
+                                api: widget.api,
+                                currentUser: _user,
+                                friendUsername: f['username'].toString(),
+                              ),
+                            ),
+                          ),
                           leading: SheccAvatar(
                             username: f['username'].toString(),
                             avatarUrl: widget.api.resolveUrl(f['avatar_url']?.toString()),

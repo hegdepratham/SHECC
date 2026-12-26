@@ -101,6 +101,19 @@ def test_signup_otp_recovery_token_version_and_admin_guard(tmp_path: Path) -> No
     tok2 = r_log2.json()["access_token"]
     assert client.get("/me", headers={"Authorization": f"Bearer {tok2}"}).status_code == 200
 
+    # Rolling session refresh: old revoked token gets 401, valid token gets fresh JWT
+    assert client.post("/auth/refresh", headers={"Authorization": f"Bearer {tok1}"}).status_code == 401
+    r_ref = client.post("/auth/refresh", headers={"Authorization": f"Bearer {tok2}"})
+    assert r_ref.status_code == 200
+    tok3 = r_ref.json()["access_token"]
+    assert client.get("/me", headers={"Authorization": f"Bearer {tok3}"}).status_code == 200
+
+    # Public profile games history endpoint (never leaks email/phone/password_hash)
+    r_ug = client.get("/users/alex_99/games", headers={"Authorization": f"Bearer {tok3}"})
+    assert r_ug.status_code == 200
+    assert r_ug.json()["username"] == "alex_99"
+    assert isinstance(r_ug.json()["games"], list)
+
     # Admin 'ptm' bootstrap logs in and passes admin guard
     r_adm = client.post("/auth/login", json={"identifier": "ptm", "password": "AdminStrongPassword123!"})
     assert r_adm.status_code == 200
@@ -270,14 +283,24 @@ def test_bot_ladder_ptm_isolation_and_game_review(tmp_path: Path) -> None:
     assert _file_sha256(style_p) == style_hash_before
     assert _file_sha256(book_p) == book_hash_before
 
-    # Post-Game Engine Review produces per-move classifications & accuracy
+    # Post-Game Engine Review produces per-move classifications, summary counts & accuracy
     r_rev = client.post(f"/games/{gid}/review", headers=hdr)
     assert r_rev.status_code == 200
     rev = r_rev.json()
     assert len(rev["plies"]) == 7
     assert 0.0 <= rev["white_accuracy"] <= 100.0
     assert 0.0 <= rev["black_accuracy"] <= 100.0
+    assert "summary" in rev and "white" in rev["summary"] and "black" in rev["summary"]
     assert any(p["label"] in ("Best", "Great", "Brilliant", "Excellent", "Good", "Inaccuracy", "Mistake", "Miss", "Blunder") for p in rev["plies"])
+
+    # Force-update gate: /app/version works, older X-Shecc-App-Version returns 426 Upgrade Required
+    r_ver = client.get("/app/version")
+    assert r_ver.status_code == 200
+    assert r_ver.json()["min_version"] == "3.3.0"
+    r_old = client.get("/bots", headers={"X-Shecc-App-Version": "3.2.0"})
+    assert r_old.status_code == 426
+    assert "update_url" in r_old.json()
+    assert client.get("/bots", headers={"X-Shecc-App-Version": "3.3.0"}).status_code == 200
 
 
 def test_anti_inflation_elo_floor_and_acpl_cap() -> None:

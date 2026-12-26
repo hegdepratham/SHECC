@@ -188,6 +188,10 @@ def _configure_clean_engine(eng: chess.engine.SimpleEngine) -> None:
             cfg["Deterministic"] = True
         if "PlayMode" in opts:
             cfg["PlayMode"] = "engine"
+        if "Threads" in opts:
+            cfg["Threads"] = 1
+        if "Hash" in opts:
+            cfg["Hash"] = 32
         if cfg:
             eng.configure(cfg)
     except Exception:
@@ -495,8 +499,34 @@ def analyze_game_moves(
         "black_acpl": b_acpl,
         "white_accuracy": w_acc,
         "black_accuracy": b_acc,
+        "summary": summarize_review_plies(plies_out),
         "plies": plies_out,
     }
+
+
+REVIEW_LABELS_ORDER = (
+    "Brilliant",
+    "Great",
+    "Best",
+    "Excellent",
+    "Good",
+    "Inaccuracy",
+    "Mistake",
+    "Miss",
+    "Blunder",
+)
+
+
+def summarize_review_plies(plies: list[dict]) -> dict:
+    w_counts = {lbl: 0 for lbl in REVIEW_LABELS_ORDER}
+    b_counts = {lbl: 0 for lbl in REVIEW_LABELS_ORDER}
+    for p in plies:
+        lbl = str(p.get("label", "Good"))
+        color = str(p.get("color", "white")).lower()
+        target = w_counts if color == "white" else b_counts
+        if lbl in target:
+            target[lbl] += 1
+    return {"white": w_counts, "black": b_counts}
 
 
 def acpl_to_perf_elo(acpl: float) -> int:

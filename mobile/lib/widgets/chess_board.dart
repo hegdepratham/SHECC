@@ -22,6 +22,9 @@ class SheccChessBoard extends StatefulWidget {
   final String? arrowFrom;
   final String? arrowTo;
   final Color arrowColor;
+  final String? badgeSquare;
+  final String? badgeGlyph;
+  final Color? badgeColor;
   final BoardPalette palette;
   final void Function(String from, String to, String? promotion)? onMove;
   final void Function(String from, String to)? onPremove;
@@ -40,6 +43,9 @@ class SheccChessBoard extends StatefulWidget {
     this.arrowFrom,
     this.arrowTo,
     this.arrowColor = SheccColors.accentCyan,
+    this.badgeSquare,
+    this.badgeGlyph,
+    this.badgeColor,
     this.palette = BoardPalette.midnight,
     this.onMove,
     this.onPremove,
@@ -204,9 +210,10 @@ class _SheccChessBoardState extends State<SheccChessBoard> {
           border: Border.all(color: SheccColors.border, width: 2),
         ),
         clipBehavior: Clip.antiAlias,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
+        child: RepaintBoundary(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
             GridView.builder(
               physics: const NeverScrollableScrollPhysics(),
               padding: EdgeInsets.zero,
@@ -277,7 +284,13 @@ class _SheccChessBoardState extends State<SheccChessBoard> {
                           Center(
                             child: Padding(
                               padding: const EdgeInsets.all(2.5),
-                              child: Image.asset(asset, fit: BoxFit.contain),
+                              child: Image.asset(
+                                asset,
+                                fit: BoxFit.contain,
+                                gaplessPlayback: true,
+                                cacheWidth: 160,
+                                filterQuality: FilterQuality.medium,
+                              ),
                             ),
                           ),
                         if (isTarget)
@@ -293,6 +306,36 @@ class _SheccChessBoardState extends State<SheccChessBoard> {
                                 border: piece != null
                                     ? Border.all(color: Colors.black.withValues(alpha: 0.35), width: 3.5)
                                     : null,
+                              ),
+                            ),
+                          ),
+                        if (sq == widget.badgeSquare && widget.badgeGlyph != null && widget.badgeColor != null)
+                          Positioned(
+                            right: 1,
+                            top: 1,
+                            child: Container(
+                              width: 17,
+                              height: 17,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: widget.badgeColor,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: Colors.white, width: 1.2),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.35),
+                                    blurRadius: 2,
+                                  ),
+                                ],
+                              ),
+                              child: Text(
+                                widget.badgeGlyph!,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 8.5,
+                                  fontWeight: FontWeight.w900,
+                                  height: 1,
+                                ),
                               ),
                             ),
                           ),
@@ -314,6 +357,7 @@ class _SheccChessBoardState extends State<SheccChessBoard> {
                 ),
               ),
           ],
+          ),
         ),
       ),
     );

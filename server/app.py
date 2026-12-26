@@ -8,7 +8,7 @@ import chess
 import chess.pgn
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import create_engine, delete, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
@@ -21,6 +21,7 @@ from .chess_services import (
     get_mistake_puzzles,
     get_ptm_dna,
     select_bot_move,
+    summarize_review_plies,
 )
 from .config import ROOT_DIR, Settings, load_settings
 from .models import Base, BotMilestone, Challenge, Friendship, Game, GameReview, OtpChallenge, User, new_uuid, utcnow
@@ -194,7 +195,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     with SessionLocal() as init_db:
         bootstrap_admin_ptm(init_db, cfg)
 
-    app = FastAPI(title="SHECC Backend API", version="1.0.0")
+    app = FastAPI(title="SHECC Backend API", version="3.3.0")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -202,6 +203,44 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    def _parse_semver(raw: str) -> tuple[int, int, int] | None:
+        parts = raw.strip().lstrip("vV").split(".")
+        if len(parts) < 2:
+            return None
+        nums = []
+        for p in parts[:3]:
+            try:
+                nums.append(int(p))
+            except ValueError:
+                return None
+        while len(nums) < 3:
+            nums.append(0)
+        return (nums[0], nums[1], nums[2])
+
+    min_ver_tuple = _parse_semver(cfg.min_app_version) or (3, 3, 0)
+
+    @app.middleware("http")
+    async def enforce_min_app_version(request: Request, call_next):
+        path = request.url.path
+        if path not in ("/health", "/app/version") and not path.startswith("/uploads/"):
+            hdr_ver = request.headers.get("X-Shecc-App-Version", "").strip()
+            if hdr_ver:
+                parsed = _parse_semver(hdr_ver)
+                if parsed is not None and parsed < min_ver_tuple:
+                    return JSONResponse(
+                        status_code=426,
+                        content={
+                            "detail": (
+                                f"Shecc {hdr_ver} is discontinued. Please update to "
+                                f"v{cfg.latest_app_version} or newer to continue using online services."
+                            ),
+                            "min_version": cfg.min_app_version,
+                            "latest_version": cfg.latest_app_version,
+                            "update_url": cfg.update_url,
+                        },
+                    )
+        return await call_next(request)
     limiter = SlidingWindowLimiter()
     otp_mailer = EmailOtpDispatcher(cfg)
     hub = RealtimeHub(SessionLocal, cfg.analysis_engine_bin)
@@ -306,6 +345,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/health")
     def health() -> dict:
         return {"status": "ok", "env": cfg.env, "elo_floor": 400}
+
+    @app.get("/app/version")
+    def app_version() -> dict:
+        return {
+            "min_version": cfg.min_app_version,
+            "latest_version": cfg.latest_app_version,
+            "update_url": cfg.update_url,
+            "message": f"Update to Shecc v{cfg.latest_app_version} to keep online features working.",
+        }
 
     @app.post("/auth/signup", status_code=201)
     def signup(body: SignupIn, req: Request, db: Session = Depends(get_db)) -> dict:
@@ -467,6 +515,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def get_me(user: User = Depends(get_current_user)) -> dict:
         return _user_profile_dict(user)
 
+    @app.post("/auth/refresh")
+    def refresh_session(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
+        user.last_seen_at = utcnow()
+        db.commit()
+        token = create_access_token(user.id, user.username, user.role, user.token_version, cfg)
+        return {"access_token": token, "token_type": "bearer", "user": _user_profile_dict(user)}
+
     @app.get("/users/{username}")
     def get_public_profile(
         username: str,
@@ -490,6 +545,50 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "is_online": hub.is_user_online(target.id, target.last_seen_at),
             "created_at": target.created_at.isoformat(),
         }
+
+    @app.get("/users/{username}/games")
+    def get_user_games(
+        username: str,
+        user: User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        target = db.scalar(select(User).where(User.username == username.strip().lower()))
+        if target is None or not target.email_verified:
+            raise HTTPException(status_code=404, detail="Player not found.")
+        is_self_or_admin = (user.id == target.id) or (user.role == "admin" and user.username == "ptm")
+        is_friend = False
+        if not is_self_or_admin:
+            pk = _pair_key(user.id, target.id)
+            fr = db.scalar(select(Friendship).where(Friendship.pair_key == pk, Friendship.status == "accepted"))
+            is_friend = fr is not None
+        stmt = (
+            select(Game)
+            .where(or_(Game.white_user_id == target.id, Game.black_user_id == target.id))
+            .order_by(Game.created_at.desc())
+            .limit(40)
+        )
+        games = db.scalars(stmt).all()
+        out = []
+        for g in games:
+            if not is_self_or_admin and not is_friend and g.mode not in ("blitz_3m", "rapid_10m"):
+                continue
+            w_user = db.get(User, g.white_user_id) if g.white_user_id else None
+            b_user = db.get(User, g.black_user_id) if g.black_user_id else None
+            out.append({
+                "id": g.id,
+                "mode": g.mode,
+                "time_control": g.time_control,
+                "bot_id": g.bot_id,
+                "is_rated": g.is_rated,
+                "result": g.result,
+                "termination": g.termination,
+                "white_username": w_user.username if w_user else (g.bot_id or "Unknown"),
+                "black_username": b_user.username if b_user else (g.bot_id or "Unknown"),
+                "white_elo_after": g.white_elo_after,
+                "black_elo_after": g.black_elo_after,
+                "created_at": g.created_at.isoformat(),
+            })
+        return {"username": target.username, "games": out}
 
     @app.post("/me/avatar")
     async def upload_avatar(
@@ -698,7 +797,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             board = chess.Board(body.fen)
         except Exception as e:
             raise HTTPException(status_code=400, detail="Invalid FEN.") from e
-        depth = max(1, min(10, int(body.depth)))
+        depth = max(1, min(14, int(body.depth)))
         return analyze_single_position(board, cfg.analysis_engine_bin, depth=depth)
 
     @app.post("/bots/feedback")
@@ -822,22 +921,31 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if g is None:
             raise HTTPException(status_code=404, detail="Game not found.")
         is_public_1v1 = (g.mode in ("blitz_3m", "rapid_10m") and g.ended_at is not None)
-        if user.role != "admin" and not is_public_1v1 and user.id not in (g.white_user_id, g.black_user_id):
+        is_friend_game = False
+        if not is_public_1v1 and user.id not in (g.white_user_id, g.black_user_id):
+            other_id = g.white_user_id or g.black_user_id
+            if other_id is not None:
+                pk = _pair_key(user.id, other_id)
+                fr = db.scalar(select(Friendship).where(Friendship.pair_key == pk, Friendship.status == "accepted"))
+                is_friend_game = fr is not None
+        if user.role != "admin" and not is_public_1v1 and not is_friend_game and user.id not in (g.white_user_id, g.black_user_id):
             raise HTTPException(status_code=403, detail="Not authorized to review this game.")
 
         existing = db.get(GameReview, game_id)
         if existing is not None:
+            plies_cached = json.loads(existing.ply_analysis_json)
             return {
                 "game_id": game_id,
                 "white_accuracy": existing.white_accuracy,
                 "black_accuracy": existing.black_accuracy,
                 "white_acpl": g.white_acpl,
                 "black_acpl": g.black_acpl,
-                "plies": json.loads(existing.ply_analysis_json),
+                "summary": summarize_review_plies(plies_cached),
+                "plies": plies_cached,
             }
 
         moves_list = [u for u in g.moves_uci.split() if u]
-        report = analyze_game_moves(moves_list, cfg.analysis_engine_bin, depth=4)
+        report = analyze_game_moves(moves_list, cfg.analysis_engine_bin, depth=cfg.review_depth)
         g.white_acpl = report["white_acpl"]
         g.black_acpl = report["black_acpl"]
         rev = GameReview(

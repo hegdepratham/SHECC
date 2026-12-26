@@ -7,6 +7,7 @@ import '../services/api_client.dart';
 import '../theme.dart';
 import '../widgets/chess_avatar.dart';
 import 'auth_screen.dart';
+import 'friend_profile_screen.dart';
 import 'match_screen.dart';
 import 'profile_screen.dart';
 
@@ -114,7 +115,8 @@ class _HomeShellState extends State<HomeShell> {
   Future<void> _loadSignedInData() async {
     if (widget.api.token == null) return;
     try {
-      final me = await widget.api.getMe();
+      final refreshed = await widget.api.refreshSession();
+      final me = (refreshed['user'] as Map<String, dynamic>?) ?? await widget.api.getMe();
       if (!mounted) return;
       setState(() => _me = me);
       _connectPresence();
@@ -600,6 +602,18 @@ class _HomeShellState extends State<HomeShell> {
             ),
           ..._friends.map((f) => Card(
                 child: ListTile(
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => FriendProfileScreen(
+                        api: widget.api,
+                        currentUser: _me!,
+                        friendUsername: f['username'].toString(),
+                        oneHandMode: _oneHandMode,
+                        onChallenge: (tc) => _sendChallenge(toUser: f['username'].toString(), tc: tc),
+                      ),
+                    ),
+                  ),
                   leading: SheccAvatar(
                     username: f['username'].toString(),
                     avatarUrl: widget.api.resolveUrl(f['avatar_url']?.toString()),
