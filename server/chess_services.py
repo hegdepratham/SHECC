@@ -191,7 +191,7 @@ def _configure_clean_engine(eng: chess.engine.SimpleEngine) -> None:
         if "Threads" in opts:
             cfg["Threads"] = 1
         if "Hash" in opts:
-            cfg["Hash"] = 32
+            cfg["Hash"] = 64
         if cfg:
             eng.configure(cfg)
     except Exception:

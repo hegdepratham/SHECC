@@ -797,7 +797,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             board = chess.Board(body.fen)
         except Exception as e:
             raise HTTPException(status_code=400, detail="Invalid FEN.") from e
-        depth = max(1, min(14, int(body.depth)))
+        depth = max(1, min(16, int(body.depth)))
         return analyze_single_position(board, cfg.analysis_engine_bin, depth=depth)
 
     @app.post("/bots/feedback")

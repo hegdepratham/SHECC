@@ -28,7 +28,7 @@ class Settings:
     min_app_version: str = "3.3.0"
     latest_app_version: str = "3.3.0"
     update_url: str = "https://github.com/hegdepratham/SHECC/releases/latest"
-    review_depth: int = 10
+    review_depth: int = 12
 
 
 def load_settings() -> Settings:
@@ -75,5 +75,5 @@ def load_settings() -> Settings:
         min_app_version=os.getenv("SHECC_MIN_APP_VERSION", "3.3.0").strip(),
         latest_app_version=os.getenv("SHECC_LATEST_APP_VERSION", "3.3.0").strip(),
         update_url=os.getenv("SHECC_UPDATE_URL", "https://github.com/hegdepratham/SHECC/releases/latest").strip(),
-        review_depth=max(4, min(14, int(os.getenv("SHECC_REVIEW_DEPTH", "10")))),
+        review_depth=max(4, min(16, int(os.getenv("SHECC_REVIEW_DEPTH", "12")))),
     )

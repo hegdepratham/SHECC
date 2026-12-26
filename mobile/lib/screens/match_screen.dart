@@ -9,6 +9,7 @@ import '../services/api_client.dart';
 import '../theme.dart';
 import '../widgets/chess_avatar.dart';
 import '../widgets/chess_board.dart';
+import 'game_report_screen.dart';
 
 enum MatchMode { online1v1, spectate, bot, offline1v1, analysis, boardEditor, reviewReplay, puzzle }
 
@@ -152,7 +153,7 @@ class _MatchScreenState extends State<MatchScreen> {
     if (widget.mode != MatchMode.analysis || _analyzingPos) return;
     setState(() => _analyzingPos = true);
     try {
-      final res = await widget.api.analyzePosition(fen: _game.fen, depth: 12);
+      final res = await widget.api.analyzePosition(fen: _game.fen, depth: 14);
       if (!mounted) return;
       setState(() {
         _liveEvalCp = (res['eval_cp'] as num?)?.toDouble();
@@ -633,11 +634,11 @@ class _MatchScreenState extends State<MatchScreen> {
         ),
       if (_reviewLoading) const LinearProgressIndicator(),
       if (_reviewData != null) _buildGameReviewCard(),
-      if (widget.mode != MatchMode.boardEditor && widget.mode != MatchMode.puzzle) _buildMoveNavigator(),
     ];
 
     final sideControls = <Widget>[
       if (showEvalBar) _buildEvalBarWidget(),
+      if (widget.mode != MatchMode.boardEditor && widget.mode != MatchMode.puzzle) _buildMoveNavigator(),
       ...controlsWithoutEval,
     ];
 
@@ -722,9 +723,13 @@ class _MatchScreenState extends State<MatchScreen> {
                       ],
                       if (showEvalBar) _buildEvalBarWidget(),
                       boardWidget,
-                      const SizedBox(height: 8),
+                      if (widget.mode != MatchMode.boardEditor && widget.mode != MatchMode.puzzle) ...[
+                        const SizedBox(height: 6),
+                        _buildMoveNavigator(),
+                      ],
+                      const SizedBox(height: 6),
                       _buildPlayerStrip(isTop: false),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 8),
                       ...controlsWithoutEval,
                     ],
                   ),
@@ -881,36 +886,8 @@ class _MatchScreenState extends State<MatchScreen> {
     final wAcc = _reviewData?['white_accuracy'] ?? 0;
     final bAcc = _reviewData?['black_accuracy'] ?? 0;
     final curPly = (_viewPly > 0 && _viewPly <= plies.length) ? plies[_viewPly - 1] : null;
-    final summary = (_reviewData?['summary'] as Map?) ?? {};
-    const labelsOrder = [
-      'Brilliant',
-      'Great',
-      'Best',
-      'Excellent',
-      'Good',
-      'Inaccuracy',
-      'Mistake',
-      'Miss',
-      'Blunder',
-    ];
-    final wMap = <String, int>{};
-    final bMap = <String, int>{};
-    if (summary['white'] is Map && summary['black'] is Map) {
-      for (final l in labelsOrder) {
-        wMap[l] = (summary['white'][l] as num?)?.toInt() ?? 0;
-        bMap[l] = (summary['black'][l] as num?)?.toInt() ?? 0;
-      }
-    } else {
-      for (final p in plies) {
-        final lbl = p['label']?.toString() ?? 'Good';
-        final col = p['color']?.toString().toLowerCase() ?? 'white';
-        if (col == 'white') {
-          wMap[lbl] = (wMap[lbl] ?? 0) + 1;
-        } else {
-          bMap[lbl] = (bMap[lbl] ?? 0) + 1;
-        }
-      }
-    }
+    final lbl = curPly?['label']?.toString();
+    final lblColor = lbl != null ? reviewLabelColor(lbl) : SheccColors.textMuted;
 
     return Card(
       child: Padding(
@@ -918,46 +895,44 @@ class _MatchScreenState extends State<MatchScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Game Report', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-            const SizedBox(height: 8),
             Row(
               children: [
                 Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF3EBD9),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Column(
-                      children: [
-                        const Text('WHITE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFF4A3D31))),
-                        Text('$wAcc%', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF1A1613))),
-                      ],
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Game Analysis Ready', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+                      const SizedBox(height: 2),
+                      Text(
+                        'White $wAcc%  ·  Black $bAcc%',
+                        style: const TextStyle(fontSize: 12, color: SheccColors.textMuted, fontWeight: FontWeight.w600),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1A1613),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: SheccColors.border),
-                    ),
-                    child: Column(
-                      children: [
-                        const Text('BLACK', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: SheccColors.textMuted)),
-                        Text('$bAcc%', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: SheccColors.textPrimary)),
-                      ],
-                    ),
-                  ),
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    final pickedPly = await Navigator.push<int>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => GameReportScreen(
+                          title: widget.title,
+                          reviewData: _reviewData!,
+                          currentPly: _viewPly,
+                        ),
+                      ),
+                    );
+                    if (pickedPly != null && mounted) {
+                      _rebuildFromUcis(List<String>.from(_movesUci), pickedPly);
+                    }
+                  },
+                  icon: const Icon(Icons.assignment_outlined, size: 16),
+                  label: const Text('Full Report'),
                 ),
               ],
             ),
-            if (curPly != null) ...[
-              const SizedBox(height: 10),
+            if (curPly != null && lbl != null) ...[
+              const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
                 runSpacing: 4,
@@ -966,17 +941,13 @@ class _MatchScreenState extends State<MatchScreen> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
-                      color: reviewLabelColor(curPly['label'].toString()).withValues(alpha: 0.2),
+                      color: lblColor.withValues(alpha: 0.2),
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: reviewLabelColor(curPly['label'].toString()).withValues(alpha: 0.55)),
+                      border: Border.all(color: lblColor.withValues(alpha: 0.55)),
                     ),
                     child: Text(
-                      '${reviewBadgeGlyph(curPly['label'].toString())} ${curPly['san']} — ${curPly['label']}',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 12.5,
-                        color: reviewLabelColor(curPly['label'].toString()),
-                      ),
+                      '${reviewBadgeGlyph(lbl)} ${curPly['san']} — $lbl',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: lblColor),
                     ),
                   ),
                   Text(
@@ -984,95 +955,6 @@ class _MatchScreenState extends State<MatchScreen> {
                     style: const TextStyle(color: SheccColors.textMuted, fontSize: 11.5),
                   ),
                 ],
-              ),
-            ],
-            const SizedBox(height: 10),
-            ...labelsOrder.where((l) => (wMap[l] ?? 0) > 0 || (bMap[l] ?? 0) > 0 || l == 'Brilliant' || l == 'Great' || l == 'Best' || l == 'Mistake' || l == 'Miss' || l == 'Blunder').map((lbl) {
-              final c = reviewLabelColor(lbl);
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 28,
-                      child: Text(
-                        '${wMap[lbl] ?? 0}',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
-                      ),
-                    ),
-                    Expanded(
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Container(
-                            width: 18,
-                            height: 18,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(color: c, shape: BoxShape.circle),
-                            child: Text(
-                              reviewBadgeGlyph(lbl),
-                              style: const TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w900),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          SizedBox(
-                            width: 78,
-                            child: Text(lbl, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c)),
-                          ),
-                        ],
-                      ),
-                    ),
-                    SizedBox(
-                      width: 28,
-                      child: Text(
-                        '${bMap[lbl] ?? 0}',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
-            if (plies.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              SizedBox(
-                height: 34,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: plies.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 5),
-                  itemBuilder: (_, idx) {
-                    final p = plies[idx];
-                    final plyNum = idx + 1;
-                    final lbl = p['label']?.toString() ?? 'Good';
-                    final isCurrent = plyNum == _viewPly;
-                    final moveNo = (idx ~/ 2) + 1;
-                    final prefix = idx.isEven ? '$moveNo. ' : '$moveNo... ';
-                    final col = reviewLabelColor(lbl);
-                    return InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () => _rebuildFromUcis(List<String>.from(_movesUci), plyNum),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: isCurrent ? col.withValues(alpha: 0.28) : SheccColors.bgPanel,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: isCurrent ? col : SheccColors.border),
-                        ),
-                        child: Text(
-                          '$prefix${p['san']} ${reviewBadgeGlyph(lbl)}',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: isCurrent ? SheccColors.textPrimary : col,
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
               ),
             ],
           ],

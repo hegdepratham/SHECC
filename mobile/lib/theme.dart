@@ -1,19 +1,21 @@
 import 'package:flutter/material.dart';
 
-/// Classic wooden & ivory chessboard palette — warm, understated, and tactile.
+/// Royal Indian Chess (Chaturanga / Mysore Palace) palette —
+/// rosewood, sandalwood-ebony, antique gold, ivory parchment, peacock emerald,
+/// saffron marigold, and sindoor crimson. Zero neon glow.
 class SheccColors {
-  static const Color bgMain = Color(0xFF1A1613); // Espresso walnut
-  static const Color bgPanel = Color(0xFF241E19); // Smoked oak
-  static const Color bgCard = Color(0xFF2E2620); // Warm walnut card
-  static const Color bgInput = Color(0xFF14110E); // Dark roasted oak
-  static const Color border = Color(0xFF453A31); // Woodgrain hairline
-  static const Color textPrimary = Color(0xFFF3EBD9); // Chess-square ivory
-  static const Color textMuted = Color(0xFFAD9F90); // Warm stone
-  static const Color accentBlue = Color(0xFFC8A26A); // Burnished maple gold (primary)
-  static const Color accentCyan = Color(0xFFE6D2AE); // Pale parchment gold (secondary)
-  static const Color accentAmber = Color(0xFFD99B4E); // Aged amber (blitz/admin/hints)
-  static const Color onlineGreen = Color(0xFF7FA06B); // Tournament felt sage
-  static const Color dangerRed = Color(0xFFC85A4A); // Muted brick red
+  static const Color bgMain = Color(0xFF161210); // Deep sandalwood ebony
+  static const Color bgPanel = Color(0xFF211A16); // Polished rosewood
+  static const Color bgCard = Color(0xFF2B211C); // Aged teak / royal maroon-brown
+  static const Color bgInput = Color(0xFF110E0C); // Dark ebony
+  static const Color border = Color(0xFF4A3828); // Carved brass-wood hairline
+  static const Color textPrimary = Color(0xFFF5ECD7); // Mysore ivory parchment
+  static const Color textMuted = Color(0xFFB3A089); // Warm sandstone
+  static const Color accentBlue = Color(0xFFD4AF37); // Royal antique gold (primary)
+  static const Color accentCyan = Color(0xFFE8CE97); // Warm champagne / ivory-gold
+  static const Color accentAmber = Color(0xFFDF8B2E); // Saffron marigold
+  static const Color onlineGreen = Color(0xFF4E8A63); // Royal emerald / peacock sage
+  static const Color dangerRed = Color(0xFFB9413A); // Sindoor / kumkum crimson
 }
 
 class BoardPalette {
@@ -40,16 +42,15 @@ class BoardPalette {
     highlightDark: Color(0xFF84A59D),
   );
 
-  /// Classic wooden chessboard option (Maple Ivory & Walnut).
-  static const classicWood = BoardPalette(
-    name: 'Classic Wood',
-    light: Color(0xFFF0D9B5),
-    dark: Color(0xFF8C623E),
-    highlightLight: Color(0xFFE6D373),
-    highlightDark: Color(0xFFB5943B),
+  /// Optional Royal Rosewood & Ivory board palette.
+  static const royalWood = BoardPalette(
+    name: 'Royal Rosewood',
+    light: Color(0xFFF0DEC0),
+    dark: Color(0xFF7B4A31),
+    highlightLight: Color(0xFFE8C964),
+    highlightDark: Color(0xFFB08A32),
   );
 
-  /// Classic tournament Black & White (Alabaster & Charcoal).
   static const tournamentBW = BoardPalette(
     name: 'Tournament B&W',
     light: Color(0xFFEFEDE8),
@@ -58,7 +59,7 @@ class BoardPalette {
     highlightDark: Color(0xFF9C8A46),
   );
 
-  static const walnut = classicWood;
+  static const walnut = royalWood;
 }
 
 ThemeData buildSheccTheme() {
@@ -68,9 +69,9 @@ ThemeData buildSheccTheme() {
     splashFactory: InkSparkle.splashFactory,
     colorScheme: const ColorScheme.dark(
       primary: SheccColors.accentBlue,
-      onPrimary: Color(0xFF1A140F),
+      onPrimary: Color(0xFF16110D),
       secondary: SheccColors.accentCyan,
-      onSecondary: Color(0xFF1A140F),
+      onSecondary: Color(0xFF16110D),
       surface: SheccColors.bgPanel,
       onSurface: SheccColors.textPrimary,
       error: SheccColors.dangerRed,
@@ -91,7 +92,7 @@ ThemeData buildSheccTheme() {
         color: SheccColors.textPrimary,
         fontSize: 17,
         fontWeight: FontWeight.w700,
-        letterSpacing: 0.2,
+        letterSpacing: 0.3,
       ),
     ),
     cardTheme: CardThemeData(
@@ -99,7 +100,7 @@ ThemeData buildSheccTheme() {
       elevation: 0,
       margin: const EdgeInsets.symmetric(vertical: 4),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(10),
         side: const BorderSide(color: SheccColors.border, width: 1),
       ),
     ),
@@ -112,15 +113,15 @@ ThemeData buildSheccTheme() {
       fillColor: SheccColors.bgInput,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(9),
         borderSide: const BorderSide(color: SheccColors.border),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(9),
         borderSide: const BorderSide(color: SheccColors.border),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(9),
         borderSide: const BorderSide(color: SheccColors.accentBlue, width: 1.5),
       ),
       labelStyle: const TextStyle(color: SheccColors.textMuted),
@@ -129,11 +130,11 @@ ThemeData buildSheccTheme() {
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
         backgroundColor: SheccColors.accentBlue,
-        foregroundColor: const Color(0xFF1A140F),
+        foregroundColor: const Color(0xFF16110D),
         elevation: 0,
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, letterSpacing: 0.15),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+        textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, letterSpacing: 0.2),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
@@ -141,19 +142,19 @@ ThemeData buildSheccTheme() {
         foregroundColor: SheccColors.textPrimary,
         side: const BorderSide(color: SheccColors.border),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
         textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: SheccColors.bgPanel,
-      indicatorColor: SheccColors.accentBlue.withValues(alpha: 0.22),
+      indicatorColor: SheccColors.accentBlue.withValues(alpha: 0.20),
       height: 64,
       labelTextStyle: WidgetStateProperty.resolveWith((states) {
         final selected = states.contains(WidgetState.selected);
         return TextStyle(
           fontSize: 11.5,
-          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
           color: selected ? SheccColors.accentBlue : SheccColors.textMuted,
         );
       }),
@@ -176,7 +177,7 @@ ThemeData buildSheccTheme() {
       backgroundColor: SheccColors.bgCard,
       contentTextStyle: const TextStyle(color: SheccColors.textPrimary),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(9),
         side: const BorderSide(color: SheccColors.border),
       ),
       behavior: SnackBarBehavior.floating,
@@ -188,21 +189,21 @@ ThemeData buildSheccTheme() {
 Color reviewLabelColor(String label) {
   switch (label) {
     case 'Brilliant':
-      return const Color(0xFF39A9A6);
+      return const Color(0xFF2FA3A0); // Peacock teal
     case 'Great':
-      return const Color(0xFF6B93B3);
+      return const Color(0xFF5D87AD); // Jaipur indigo
     case 'Best':
       return SheccColors.onlineGreen;
     case 'Excellent':
-      return const Color(0xFF8AA878);
+      return const Color(0xFF7DA372);
     case 'Good':
       return SheccColors.textMuted;
     case 'Inaccuracy':
-      return const Color(0xFFD6B554);
+      return const Color(0xFFD6B554); // Brass yellow
     case 'Mistake':
-      return const Color(0xFFD4884B);
+      return SheccColors.accentAmber;
     case 'Miss':
-      return const Color(0xFFCC6C65);
+      return const Color(0xFFCC6459);
     case 'Blunder':
       return SheccColors.dangerRed;
     default:
