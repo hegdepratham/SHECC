@@ -2,31 +2,32 @@
   "schema_version": 3,
   "player_name": "ptm",
   "include_local_games": false,
-  "games_analyzed": 2498,
-  "historical_games": 2446,
-  "recent_games": 89,
-  "local_shecc_games": 0,
-  "raw_moves_analyzed": 70229,
-  "weighted_moves_analyzed": 880896,
-  "avg_rating": 828.9,
+  "games_analyzed": 2499,
+  "historical_games": 2447,
+  "recent_games": 90,
+  "local_shecc_games": 1,
+  "raw_moves_analyzed": 70248,
+  "weighted_moves_analyzed": 882796,
+  "avg_rating": 828.7,
   "overall_rating": 798.8,
-  "recent_rating": 838.9,
+  "recent_rating": 838.6,
   "estimated_acpl": 94.4,
-  "friend_share_pct": 7.68,
+  "friend_share_pct": 7.67,
   "friend_max_share_pct": 10.0,
   "recency_half_life_days": 150.0,
   "lichess_accounts": [
     "hptm9"
   ],
   "source_counts": {
-    "chesscom": 2436,
-    "lichess": 10
+    "lichess": 10,
+    "chesscom": 2437,
+    "shecc_local": 1
   },
-  "aggression": 1.338,
+  "aggression": 1.337,
   "trade_bias": 1.54,
   "knight_bias": 1.027,
   "bishop_bias": 0.973,
-  "castling_bonus": 1.101,
+  "castling_bonus": 1.102,
   "pawn_advance": 0.914,
   "temperature": 54.8,
   "search_depth_cap": 4,
@@ -35,20 +36,20 @@
   "weights": {
     "hegdeptm": 10,
     "hptm9": 10,
-    "yourancestor9th": 10,
     "payptm": 10,
-    "wemetbychance_hi": 1
+    "wemetbychance_hi": 1,
+    "yourancestor9th": 10
   },
   "stats": {
     "capture_rate": 0.237,
     "check_rate": 0.105,
-    "castle_rate": 0.558,
+    "castle_rate": 0.56,
     "q_trade_rate": 0.511
   },
   "traits_confidence": {
     "aggression": {
-      "value": 1.338,
-      "sample_count": 70229,
+      "value": 1.337,
+      "sample_count": 70248,
       "confidence": 1.0,
       "confidence_level": "high"
     },
@@ -59,8 +60,8 @@
       "confidence_level": "high"
     },
     "castling_bonus": {
-      "value": 1.101,
-      "sample_count": 2498,
+      "value": 1.102,
+      "sample_count": 2499,
       "confidence": 1.0,
       "confidence_level": "high"
     },
@@ -71,8 +72,8 @@
       "confidence_level": "high"
     },
     "rating_estimate": {
-      "value": 828.9,
-      "sample_count": 2496,
+      "value": 828.7,
+      "sample_count": 2497,
       "confidence": 1.0,
       "confidence_level": "high"
     },
@@ -84,7 +85,7 @@
     }
   },
   "clock_summary": {
-    "normal_moves": 66859,
+    "normal_moves": 66878,
     "low_time_moves": 1918,
     "scramble_moves": 1326
   }
