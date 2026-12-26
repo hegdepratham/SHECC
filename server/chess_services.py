@@ -254,13 +254,13 @@ def select_bot_move(
         chosen = next((c for c in res.candidates if c.uci == mv.uci()), None)
         book_cnt = int(book.get(four_field_fen(board), {}).get(mv.uci(), 0))
         if book_cnt > 0:
-            rationale = f"You played {board.san(mv)} in {book_cnt} real games here"
+            rationale = f"ptm repertoire move: {board.san(mv)}"
         elif chosen is not None and chosen.cp_loss is not None and chosen.cp_loss <= 15.0:
-            rationale = f"{spec['name']}: top tactical fit ({chosen.combined_prob * 100:.0f}% match)"
+            rationale = f"ptm tactical choice: {board.san(mv)}"
         elif chosen is not None and chosen.cp_loss is not None:
-            rationale = f"{spec['name']}: human-style option ({chosen.cp_loss:.0f} cp delta)"
+            rationale = f"ptm style move: {board.san(mv)}"
         else:
-            rationale = f"{spec['name']}: personality heuristic"
+            rationale = f"ptm style move: {board.san(mv)}"
     else:
         if not cp_by_uci:
             mv = rng.choice(legal)
