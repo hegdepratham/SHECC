@@ -8,8 +8,8 @@
 
 **SHECC** is an end-to-end chess platform built around **`ptm`**, a custom C++20 UCI chess engine and calibrated Digital Chess Twin trained on real **Chess.com + Lichess** games. It ships as:
 1. **`Shecc.exe`** — Standalone Windows Desktop Studio (Obsidian UI, local analysis, board editor, `ptm` training & DNA dashboard).
-2. **`Shecc_Mobile.apk`** — Android app for **Online 1v1**, friend challenges, live spectatorship, `200→2700` bots, read-only `ptm` bots, live analysis, and personal mistake puzzles.
-3. **FastAPI + WebSocket Backend (`server/`)** — Containerized API powering auth, matchmaking, anti-inflation Elo, post-game engine review, and stateless bot inference.
+2. **`Shecc_Mobile.apk` (`v3.4.1`, 19.9 MB `arm64-v8a`)** — Offline-first Android app with bundled **Stockfish 13 NNUE** (~3450 Elo offline Analysis & Game Review), **Online 1v1**, friend challenges, live spectatorship, `200→2700` bots, read-only `ptm` bots, and personal mistake puzzles.
+3. **FastAPI + WebSocket Backend (`server/`)** — Containerized API powering auth, matchmaking, anti-inflation Elo, head-to-head stats, admin user CRUD, version gating (`HTTP 426`), and stateless bot inference.
 
 ---
 
@@ -27,14 +27,14 @@
   - **One-Click Incremental Sync:** Fetches new games from Chess.com and Lichess (`hptm9`) with SHA1 deduplication, **150-day recency decay**, and a strict **`<= 10%` friend-influence cap**.
   - **Quick Feedback Loop & DNA Stats:** Log feedback (`Like Me`, `Strong`, `Weak`, `Blunder`) and view Clone Fidelity (`Top-1` / `Top-3`) alongside live move rationale (`memory_explain.py`).
 
-### Mobile App (`Shecc_Mobile.apk`) & Multiplayer Server (`server/`)
-- **Online 1v1 (`3+0` & `10+0`) & Live Spectatorship:** Challenge friends directly (with live online indicators) or enter open lobbies with real-time WebSocket clocks, draw offers, resignations, and live match watching.
-- **Anti-Inflation Elo & Post-Game Review:** Hard **`400` Elo floor** plus rolling ACPL performance caps preventing rating inflation, paired with move-by-move classifications (`Brilliant`, `Great`, `Best`, `Excellent`, `Good`, `Inaccuracy`, `Mistake`, `Miss`, `Blunder`).
-- **Playground & Read-Only `ptm` Bots:**
-  - **`ptm Chess DNA` card** showing trait bars (`Aggression`, `Queen Trades`, `Castling`, `Captures`), recent Elo, and Clone Fidelity.
-  - **Play `ptm (Clone Twin)` / `ptm (Stronger Self)`** (strictly isolated/read-only on the server) plus a **`200→2700` (+300 step)** engine bot ladder, complete with live rationale and quick feedback pills.
-  - **Analysis Board, Board Editor, Offline 1v1 & `Fix My Mistakes`**, including a live eval bar and best-move vector arrows.
-- **Security Hardening:** `PBKDF2-SHA256` (`310,000` iterations), Email OTP signup/recovery with lockout protection, JWT `token_version` revocation, Pillow EXIF-stripped PFP uploads, rate limiting, and encrypted mobile token storage (`flutter_secure_storage`).
+### Mobile App (`Shecc_Mobile.apk` — `v3.4.1`) & Multiplayer Server (`server/`)
+- **On-Device Stockfish 13 NNUE (~3450 Elo):** Bundled `libstockfish.so` (`1.0 MB` stripped `arm64-v8a`) + `nn-62ef826d1a6d.nnue` powers fully offline **Analysis Board** and **Game Review** with zero server `502` timeouts.
+- **Dedicated Game Report:** Chess.com-style report screen with **Eval Graph**, **Key Moments**, move classifications (`Brilliant`, `Great`, `Best`, `Excellent`, `Good`, `Inaccuracy`, `Mistake`, `Miss`, `Blunder`), on-board badges, tap-to-jump moves, and navigation buttons directly below the board.
+- **Offline-First 4-Tab Layout (`Home`, `Play`, `Tools`, `Account`):** Royal Indian Chess UI theme (preserving classic `Midnight` board squares by default) with a **Board Theme Picker** (`Midnight`, `Royal Rosewood`, `Tournament B&W`), **split-screen** NavigationRail & side-by-side board, **One-Hand Mode**, **Move Haptics** toggle, captured pieces & material counter, and low-time crimson clock (`<20s`).
+- **Online 1v1 (`1+0`, `3+0`, `3+2`, `10+0`) & Social:** Challenge friends directly (with live online indicators) or enter open lobbies with real-time WebSocket clocks, **pre-move queueing**, one-tap **Rematch**, **Copy PGN**, draw offers, resignations, live spectatorship, **Friend Profiles** with history, **Head-to-Head stats**, and **My Openings**.
+- **Anti-Inflation Elo & Privacy:** Hard **`400` Elo floor** plus rolling ACPL performance caps. `ptm` Chess DNA, `ptm` mistakes, and `ptm` feedback are strictly **admin-only**; every user gets private `Fix My Mistakes` puzzles from their own games.
+- **FireRed-Lean Optimizations:** `Hash=16` MB, automatic `stop()` cleanup of `libstockfish.so` on screen dispose/app background, paused `HomeShell` 15s polling when backgrounded, R8 minify/shrink, removed unused `cupertino_icons`, and `--split-per-abi --obfuscate` (**19.9 MB** `arm64-v8a` APK).
+- **Admin, Auth & Security Hardening:** Admin user CRUD (`/admin/users`), **30-day rolling sessions** with Remember Me, hidden backend URL, confirmed logout, copyable error dialogs, **force-update version gate** (`GET /app/version` / `HTTP 426` enforcing `>= 3.4.1`), `PBKDF2-SHA256` (`310,000` iterations), Email OTP signup/recovery (or instant auto-verify mode), JWT `token_version` revocation, Pillow EXIF-stripped PFP uploads, rate limiting, and encrypted mobile token storage (`flutter_secure_storage`).
 
 ---
 
@@ -74,12 +74,13 @@ python tools/chess_ui.py
 pip install pyinstaller
 .\build_exe.bat
 
-# Android release APK
+# Android release APK (arm64-v8a only — bundles libstockfish.so)
 cd mobile
 flutter pub get
 flutter analyze --no-fatal-infos
 flutter test
-flutter build apk --release
+flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols
+# Upload build/app/outputs/flutter-apk/app-arm64-v8a-release.apk as Shecc_Mobile.apk
 ```
 
 ### Server Deployment
