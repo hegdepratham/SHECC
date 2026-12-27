@@ -10,6 +10,7 @@ import '../services/shecc_prefs.dart';
 import '../theme.dart';
 import '../widgets/chess_avatar.dart';
 import '../widgets/chess_board.dart';
+import '../widgets/error_dialog.dart';
 import 'game_report_screen.dart';
 
 enum MatchMode { online1v1, spectate, bot, offline1v1, analysis, boardEditor, reviewReplay, puzzle }
@@ -154,7 +155,7 @@ class _MatchScreenState extends State<MatchScreen> {
     if (widget.mode != MatchMode.analysis || _analyzingPos) return;
     setState(() => _analyzingPos = true);
     try {
-      final res = await widget.api.analyzePosition(fen: _game.fen, depth: 14);
+      final res = await widget.api.analyzePosition(fen: _game.fen, depth: 10);
       if (!mounted) return;
       setState(() {
         _liveEvalCp = (res['eval_cp'] as num?)?.toDouble();
@@ -301,7 +302,7 @@ class _MatchScreenState extends State<MatchScreen> {
       });
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Review load failed: $e')));
+        showCopyableError(context, 'Review Load Failed', e);
       }
     } finally {
       if (mounted) setState(() => _reviewLoading = false);
@@ -447,7 +448,7 @@ class _MatchScreenState extends State<MatchScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Bot move error: $e')));
+        showCopyableError(context, 'Bot Move Error', e);
       }
     } finally {
       if (mounted) setState(() => _botThinking = false);
@@ -933,6 +934,8 @@ class _MatchScreenState extends State<MatchScreen> {
                       try {
                         final r = await widget.api.reviewGame(targetId);
                         if (mounted) setState(() => _reviewData = r);
+                      } catch (e) {
+                        if (mounted) showCopyableError(context, 'Game Review Failed', e);
                       } finally {
                         if (mounted) setState(() => _reviewLoading = false);
                       }
@@ -959,7 +962,7 @@ class _MatchScreenState extends State<MatchScreen> {
                         }
                       } catch (e) {
                         if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Rematch failed: $e')));
+                          showCopyableError(context, 'Rematch Failed', e);
                         }
                       }
                     },

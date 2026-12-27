@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/api_client.dart';
 import '../theme.dart';
+import '../widgets/error_dialog.dart';
 
 class OpeningsScreen extends StatefulWidget {
   final SheccApiClient api;
@@ -32,7 +33,10 @@ class _OpeningsScreenState extends State<OpeningsScreen> {
       final rows = await widget.api.getMyOpenings();
       if (mounted) setState(() => _openings = rows);
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) {
+        setState(() => _error = e.toString());
+        showCopyableError(context, 'Openings Load Failed', e);
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }

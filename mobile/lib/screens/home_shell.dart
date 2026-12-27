@@ -7,6 +7,7 @@ import '../services/api_client.dart';
 import '../services/shecc_prefs.dart';
 import '../theme.dart';
 import '../widgets/chess_avatar.dart';
+import '../widgets/error_dialog.dart';
 import 'auth_screen.dart';
 import 'friend_profile_screen.dart';
 import 'match_screen.dart';
@@ -1062,9 +1063,7 @@ class _HomeShellState extends State<HomeShell> {
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not load your mistakes right now: $e')),
-        );
+        showCopyableError(context, 'Could Not Load Mistakes', e);
       }
     }
   }

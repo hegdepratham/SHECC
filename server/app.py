@@ -1052,7 +1052,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             }
 
         moves_list = [u for u in g.moves_uci.split() if u]
-        report = analyze_game_moves(moves_list, cfg.analysis_engine_bin, depth=cfg.review_depth)
+        try:
+            report = analyze_game_moves(moves_list, cfg.analysis_engine_bin, depth=cfg.review_depth)
+        except Exception as e:
+            raise HTTPException(
+                status_code=503,
+                detail=f"Analysis engine failed (try again): {e}",
+            ) from e
         g.white_acpl = report["white_acpl"]
         g.black_acpl = report["black_acpl"]
         rev = GameReview(

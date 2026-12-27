@@ -191,7 +191,7 @@ def _configure_clean_engine(eng: chess.engine.SimpleEngine) -> None:
         if "Threads" in opts:
             cfg["Threads"] = 1
         if "Hash" in opts:
-            cfg["Hash"] = 64
+            cfg["Hash"] = 16
         if cfg:
             eng.configure(cfg)
     except Exception:
@@ -308,7 +308,7 @@ def analyze_single_position(board: chess.Board, engine_bin: Path, depth: int = 8
         try:
             with _open_uci_engine(engine_bin) as eng:
                 _configure_clean_engine(eng)
-                info = eng.analyse(board, chess.engine.Limit(depth=depth))
+                info = eng.analyse(board, chess.engine.Limit(depth=depth, time=0.35))
                 pv = info.get("pv", [])
                 sc = info.get("score")
                 if pv and sc is not None:
@@ -384,8 +384,8 @@ def analyze_game_moves(
 
             ranked: list[tuple[str, float]] = []
             if eng is not None and len(legal) > 1:
-                k = min(len(legal), 3)
-                infos = eng.analyse(board, chess.engine.Limit(depth=depth), multipv=k)
+                k = min(len(legal), 2)
+                infos = eng.analyse(board, chess.engine.Limit(depth=depth, time=0.10), multipv=k)
                 if isinstance(infos, dict):
                     infos = [infos]
                 for info in infos:
@@ -425,7 +425,7 @@ def analyze_game_moves(
             if played_cp is None and eng is not None:
                 b_tmp = board.copy(stack=False)
                 b_tmp.push(mv)
-                info2 = eng.analyse(b_tmp, chess.engine.Limit(depth=max(1, depth - 1)))
+                info2 = eng.analyse(b_tmp, chess.engine.Limit(depth=max(1, depth - 1), time=0.06))
                 sc2 = info2.get("score")
                 if sc2 is not None:
                     val2 = sc2.pov(mover).score(mate_score=10000)

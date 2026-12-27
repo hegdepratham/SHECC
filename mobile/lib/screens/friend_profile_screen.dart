@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/api_client.dart';
 import '../theme.dart';
 import '../widgets/chess_avatar.dart';
+import '../widgets/error_dialog.dart';
 import 'match_screen.dart';
 
 class FriendProfileScreen extends StatefulWidget {
@@ -57,7 +58,10 @@ class _FriendProfileScreenState extends State<FriendProfileScreen> {
         _h2h = h2h;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) {
+        setState(() => _error = e.toString());
+        showCopyableError(context, 'Friend Profile Failed', e);
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
