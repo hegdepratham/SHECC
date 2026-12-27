@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../services/api_client.dart';
+import '../services/shecc_prefs.dart';
 import '../theme.dart';
 import '../widgets/chess_avatar.dart';
 import 'auth_screen.dart';
 import 'friend_profile_screen.dart';
 import 'match_screen.dart';
+import 'openings_screen.dart';
 import 'profile_screen.dart';
 
 class HomeShell extends StatefulWidget {
@@ -534,22 +536,29 @@ class _HomeShellState extends State<HomeShell> {
       child: ListView(
         padding: const EdgeInsets.all(14),
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              Expanded(
-                child: ElevatedButton.icon(
-                  onPressed: () => _sendChallenge(tc: '180+0'),
-                  icon: const Icon(Icons.bolt, color: SheccColors.accentAmber),
-                  label: const Text('3 min Blitz'),
-                ),
+              ElevatedButton.icon(
+                onPressed: () => _sendChallenge(tc: '60+0'),
+                icon: const Icon(Icons.electric_bolt, size: 17),
+                label: const Text('1+0 Bullet'),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: ElevatedButton.icon(
-                  onPressed: () => _sendChallenge(tc: '600+0'),
-                  icon: const Icon(Icons.timer, color: SheccColors.accentCyan),
-                  label: const Text('10 min Rapid'),
-                ),
+              ElevatedButton.icon(
+                onPressed: () => _sendChallenge(tc: '180+0'),
+                icon: const Icon(Icons.bolt, size: 17),
+                label: const Text('3+0 Blitz'),
+              ),
+              ElevatedButton.icon(
+                onPressed: () => _sendChallenge(tc: '180+2'),
+                icon: const Icon(Icons.speed, size: 17),
+                label: const Text('3+2 Blitz'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => _sendChallenge(tc: '600+0'),
+                icon: const Icon(Icons.timer, size: 17),
+                label: const Text('10+0 Rapid'),
               ),
             ],
           ),
@@ -731,6 +740,28 @@ class _HomeShellState extends State<HomeShell> {
             onTap: _launchFixMyMistakes,
           ),
         ),
+        const SizedBox(height: 6),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.menu_book_outlined, color: SheccColors.onlineGreen, size: 30),
+            title: const Text('My Openings', style: TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: const Text('Opening lines and win/draw/loss rates from your games'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () {
+              if (!_signedIn) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Sign in on the Account tab to view your openings.')),
+                );
+                setState(() => _tabIndex = 3);
+                return;
+              }
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => OpeningsScreen(api: widget.api)),
+              );
+            },
+          ),
+        ),
         if (_isAdminPtm && _ptmDna != null) ...[
           const SizedBox(height: 14),
           const Text('Admin Only', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: SheccColors.accentAmber)),
@@ -815,6 +846,51 @@ class _HomeShellState extends State<HomeShell> {
           ),
         ),
         const SizedBox(height: 8),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Board Theme', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+                const SizedBox(height: 8),
+                ValueListenableBuilder<String>(
+                  valueListenable: SheccPrefs.boardKey,
+                  builder: (_, cur, _) => Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('Midnight'),
+                        selected: cur == 'midnight',
+                        onSelected: (_) => SheccPrefs.setBoard('midnight'),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Royal Rosewood'),
+                        selected: cur == 'royalWood',
+                        onSelected: (_) => SheccPrefs.setBoard('royalWood'),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Tournament B&W'),
+                        selected: cur == 'tournamentBW',
+                        onSelected: (_) => SheccPrefs.setBoard('tournamentBW'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        ValueListenableBuilder<bool>(
+          valueListenable: SheccPrefs.hapticsEnabled,
+          builder: (_, enabled, _) => SwitchListTile(
+            value: enabled,
+            onChanged: (v) => SheccPrefs.setHaptics(v),
+            title: const Text('Move Haptics', style: TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: const Text('Subtle vibration on moves, checks & captures'),
+          ),
+        ),
         SwitchListTile(
           value: _oneHandMode,
           onChanged: (v) => setState(() => _oneHandMode = v),

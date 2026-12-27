@@ -54,6 +54,27 @@ class GameReportScreen extends StatelessWidget {
       }
     }
 
+    // Build White-POV evaluation series for the Eval Graph
+    final evalSeries = <double>[0.0];
+    for (final p in plies) {
+      final rawAfter = (p['cp_after'] as num?)?.toDouble() ?? 0.0;
+      final isWhite = (p['color']?.toString().toLowerCase() ?? 'white') == 'white';
+      evalSeries.add(isWhite ? rawAfter : -rawAfter);
+    }
+
+    // Top 3 Key Moments (largest cp loss / Brilliant / Great)
+    final keyMoments = <({int plyIndex, dynamic ply, double cpLoss})>[];
+    for (var i = 0; i < plies.length; i++) {
+      final p = plies[i];
+      final lbl = p['label']?.toString() ?? 'Good';
+      final cpl = (p['cp_loss'] as num?)?.toDouble() ?? 0.0;
+      if (lbl == 'Blunder' || lbl == 'Miss' || lbl == 'Mistake' || lbl == 'Brilliant' || lbl == 'Great') {
+        keyMoments.add((plyIndex: i + 1, ply: p, cpLoss: cpl));
+      }
+    }
+    keyMoments.sort((a, b) => b.cpLoss.compareTo(a.cpLoss));
+    final topMoments = keyMoments.take(4).toList();
+
     final moveRows = <Widget>[];
     for (var i = 0; i < plies.length; i += 2) {
       final moveNo = (i ~/ 2) + 1;
@@ -131,6 +152,74 @@ class GameReportScreen extends StatelessWidget {
               ),
             ],
           ),
+          if (evalSeries.length > 2) ...[
+            const SizedBox(height: 12),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Evaluation Graph', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: SizedBox(
+                        height: 92,
+                        width: double.infinity,
+                        child: CustomPaint(
+                          painter: _EvalGraphPainter(
+                            evals: evalSeries,
+                            currentPly: currentPly.clamp(0, evalSeries.length - 1),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          if (topMoments.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Key Moments (Tap to Jump)', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: topMoments.map((m) {
+                        final lbl = m.ply['label']?.toString() ?? 'Good';
+                        final col = reviewLabelColor(lbl);
+                        final moveNo = ((m.plyIndex - 1) ~/ 2) + 1;
+                        final sideDots = (m.plyIndex - 1).isEven ? '.' : '...';
+                        return ActionChip(
+                          avatar: CircleAvatar(
+                            backgroundColor: col,
+                            radius: 9,
+                            child: Text(
+                              reviewBadgeGlyph(lbl),
+                              style: const TextStyle(fontSize: 7.5, color: Colors.white, fontWeight: FontWeight.w900),
+                            ),
+                          ),
+                          label: Text(
+                            '$moveNo$sideDots ${m.ply['san']} ($lbl)',
+                            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                          ),
+                          onPressed: () => Navigator.pop(context, m.plyIndex),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           Card(
             child: Padding(
@@ -257,4 +346,70 @@ class GameReportScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+class _EvalGraphPainter extends CustomPainter {
+  final List<double> evals;
+  final int currentPly;
+
+  _EvalGraphPainter({required this.evals, required this.currentPly});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final midY = size.height / 2;
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = SheccColors.bgInput,
+    );
+
+    final whiteFill = Path()..moveTo(0, midY);
+    final strokePath = Path();
+    for (var i = 0; i < evals.length; i++) {
+      final x = (i / (evals.length - 1)) * size.width;
+      final clamped = evals[i].clamp(-700.0, 700.0) / 700.0;
+      final y = midY - clamped * (midY - 6);
+      whiteFill.lineTo(x, y);
+      if (i == 0) {
+        strokePath.moveTo(x, y);
+      } else {
+        strokePath.lineTo(x, y);
+      }
+    }
+    whiteFill.lineTo(size.width, midY);
+    whiteFill.close();
+    canvas.drawPath(
+      whiteFill,
+      Paint()..color = SheccColors.textPrimary.withValues(alpha: 0.78),
+    );
+
+    canvas.drawLine(
+      Offset(0, midY),
+      Offset(size.width, midY),
+      Paint()
+        ..color = SheccColors.border
+        ..strokeWidth = 1,
+    );
+    canvas.drawPath(
+      strokePath,
+      Paint()
+        ..color = SheccColors.accentBlue
+        ..strokeWidth = 1.8
+        ..style = PaintingStyle.stroke,
+    );
+
+    if (currentPly >= 0 && currentPly < evals.length) {
+      final cx = (currentPly / (evals.length - 1)) * size.width;
+      canvas.drawLine(
+        Offset(cx, 0),
+        Offset(cx, size.height),
+        Paint()
+          ..color = SheccColors.accentAmber
+          ..strokeWidth = 1.5,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _EvalGraphPainter old) =>
+      old.evals != evals || old.currentPly != currentPly;
 }

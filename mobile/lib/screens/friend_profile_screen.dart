@@ -27,6 +27,7 @@ class FriendProfileScreen extends StatefulWidget {
 
 class _FriendProfileScreenState extends State<FriendProfileScreen> {
   Map<String, dynamic>? _profile;
+  Map<String, dynamic>? _h2h;
   List<dynamic> _games = [];
   bool _loading = true;
   String? _error;
@@ -45,10 +46,15 @@ class _FriendProfileScreenState extends State<FriendProfileScreen> {
     try {
       final prof = await widget.api.getUserProfile(widget.friendUsername);
       final games = await widget.api.getUserGames(widget.friendUsername);
+      Map<String, dynamic>? h2h;
+      try {
+        h2h = await widget.api.getHeadToHead(widget.friendUsername);
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
         _profile = prof;
         _games = games;
+        _h2h = h2h;
       });
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
@@ -157,6 +163,27 @@ class _FriendProfileScreenState extends State<FriendProfileScreen> {
                                   _eloBox('Rapid', p['elo_rapid'] ?? 400, p['perf_elo_rapid'] ?? 400, p['rapid_games'] ?? 0, SheccColors.accentCyan),
                                 ],
                               ),
+                              if (_h2h != null && ((_h2h!['total'] as num?)?.toInt() ?? 0) > 0) ...[
+                                const SizedBox(height: 10),
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                  decoration: BoxDecoration(
+                                    color: SheccColors.bgPanel,
+                                    borderRadius: BorderRadius.circular(9),
+                                    border: Border.all(color: SheccColors.border),
+                                  ),
+                                  child: Text(
+                                    'Head-to-Head: You ${_h2h!['wins']}  ·  Draws ${_h2h!['draws']}  ·  ${p['username']} ${_h2h!['losses']}',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: SheccColors.accentBlue,
+                                    ),
+                                  ),
+                                ),
+                              ],
                               if (widget.onChallenge != null) ...[
                                 const SizedBox(height: 12),
                                 Row(

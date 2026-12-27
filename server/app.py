@@ -590,6 +590,39 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             })
         return {"username": target.username, "games": out}
 
+    @app.get("/users/{username}/h2h")
+    def get_head_to_head(
+        username: str,
+        user: User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        target = db.scalar(select(User).where(User.username == username.strip().lower()))
+        if target is None or not target.email_verified:
+            raise HTTPException(status_code=404, detail="Player not found.")
+        games = db.scalars(
+            select(Game).where(
+                or_(
+                    (Game.white_user_id == user.id) & (Game.black_user_id == target.id),
+                    (Game.white_user_id == target.id) & (Game.black_user_id == user.id),
+                )
+            )
+        ).all()
+        wins = draws = losses = 0
+        for g in games:
+            if g.result == "1/2-1/2":
+                draws += 1
+            elif (g.result == "1-0" and g.white_user_id == user.id) or (g.result == "0-1" and g.black_user_id == user.id):
+                wins += 1
+            elif g.result in ("1-0", "0-1"):
+                losses += 1
+        return {
+            "opponent": target.username,
+            "wins": wins,
+            "draws": draws,
+            "losses": losses,
+            "total": wins + draws + losses,
+        }
+
     @app.post("/me/avatar")
     async def upload_avatar(
         file: UploadFile = File(...),
@@ -1059,6 +1092,70 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ]
         }
 
+    @app.get("/games/{game_id}/pgn")
+    def get_game_pgn(
+        game_id: str,
+        user: User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        g = db.get(Game, game_id)
+        if g is None:
+            raise HTTPException(status_code=404, detail="Game not found.")
+        return {"game_id": g.id, "pgn": g.pgn_text or ""}
+
+    @app.get("/me/openings")
+    def get_my_openings(
+        user: User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        games = db.scalars(
+            select(Game)
+            .where(or_(Game.white_user_id == user.id, Game.black_user_id == user.id))
+            .order_by(Game.created_at.desc())
+            .limit(150)
+        ).all()
+        buckets: dict[str, dict] = {}
+        for g in games:
+            moves = [u for u in g.moves_uci.split() if u]
+            if len(moves) < 2:
+                continue
+            b = chess.Board()
+            sans: list[str] = []
+            for idx, u in enumerate(moves[:4]):
+                try:
+                    mv = chess.Move.from_uci(u)
+                    if mv not in b.legal_moves:
+                        break
+                    sans.append(b.san(mv))
+                    b.push(mv)
+                except Exception:
+                    break
+            if not sans:
+                continue
+            parts = []
+            for i in range(0, len(sans), 2):
+                no = (i // 2) + 1
+                if i + 1 < len(sans):
+                    parts.append(f"{no}. {sans[i]} {sans[i + 1]}")
+                else:
+                    parts.append(f"{no}. {sans[i]}")
+            line = " ".join(parts)
+            color = "white" if g.white_user_id == user.id else "black"
+            key = f"{color}:{line}"
+            rec = buckets.setdefault(key, {"color": color, "line": line, "games": 0, "wins": 0, "draws": 0, "losses": 0})
+            rec["games"] += 1
+            if g.result == "1/2-1/2":
+                rec["draws"] += 1
+            elif (g.result == "1-0" and color == "white") or (g.result == "0-1" and color == "black"):
+                rec["wins"] += 1
+            elif g.result in ("1-0", "0-1"):
+                rec["losses"] += 1
+
+        openings = sorted(buckets.values(), key=lambda r: r["games"], reverse=True)[:25]
+        for o in openings:
+            o["win_pct"] = round(100.0 * o["wins"] / max(1, o["games"]), 1)
+        return {"count": len(openings), "openings": openings}
+
     # ---------------- Friends & Live Presence ----------------
     def _pair_key(u1_id: str, u2_id: str) -> str:
         a, b = sorted((u1_id, u2_id))
@@ -1183,8 +1280,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         user: User = Depends(get_current_user),
         db: Session = Depends(get_db),
     ) -> dict:
-        if body.time_control not in ("180+0", "600+0"):
-            raise HTTPException(status_code=400, detail="Only 180+0 (3 min) and 600+0 (10 min) are supported.")
+        if body.time_control not in ("60+0", "180+0", "180+2", "600+0"):
+            raise HTTPException(status_code=400, detail="Supported time controls: 60+0, 180+0, 180+2, 600+0.")
 
         target_id: str | None = None
         target_uname: str | None = None
@@ -1247,7 +1344,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "challenge_id": ch.id,
                 "from_username": sender.username,
                 "from_avatar": sender.avatar_url,
-                "from_elo": sender.elo_blitz if ch.time_control == "180+0" else sender.elo_rapid,
+                "from_elo": sender.elo_blitz if ch.time_control in ("60+0", "180+0", "180+2") else sender.elo_rapid,
                 "time_control": ch.time_control,
                 "rated": ch.rated,
                 "expires_at": exp.isoformat(),
@@ -1287,7 +1384,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         pair = [sender, user]
         random.shuffle(pair)
         white_u, black_u = pair[0], pair[1]
-        mode = "blitz_3m" if ch.time_control == "180+0" else "rapid_10m"
+        mode = "blitz_3m" if ch.time_control in ("60+0", "180+0", "180+2") else "rapid_10m"
         match_id = new_uuid()
 
         g = Game(

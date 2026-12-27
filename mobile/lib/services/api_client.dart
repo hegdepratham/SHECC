@@ -14,7 +14,7 @@ class ApiException implements Exception {
 }
 
 class SheccApiClient {
-  static const String appVersion = '3.3.0';
+  static const String appVersion = '3.4.0';
   static const String _kBaseUrlKey = 'shecc_base_url';
   static const String _kTokenKey = 'shecc_jwt_token';
   static const FlutterSecureStorage _secureStorage = FlutterSecureStorage(
@@ -253,6 +253,19 @@ class SheccApiClient {
   Future<List<dynamic>> getUserGames(String username) async {
     final r = await _get('/users/${Uri.encodeComponent(username)}/games');
     return (r['games'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> getHeadToHead(String username) =>
+      _get('/users/${Uri.encodeComponent(username)}/h2h');
+
+  Future<List<dynamic>> getMyOpenings() async {
+    final r = await _get('/me/openings');
+    return (r['openings'] as List<dynamic>?) ?? [];
+  }
+
+  Future<String> getGamePgn(String gameId) async {
+    final r = await _get('/games/$gameId/pgn');
+    return r['pgn']?.toString() ?? '';
   }
 
   Future<Map<String, dynamic>> getChallenges() => _get('/challenges');

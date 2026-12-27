@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../services/api_client.dart';
+import '../services/shecc_prefs.dart';
 import '../theme.dart';
 import '../widgets/chess_avatar.dart';
 import '../widgets/chess_board.dart';
@@ -53,7 +54,7 @@ class _MatchScreenState extends State<MatchScreen> {
   late ch.Chess _game;
   bool _flipped = false;
   bool _autoFlipOffline = false;
-  final BoardPalette _palette = BoardPalette.midnight;
+  BoardPalette get _palette => SheccPrefs.currentPalette;
 
   final List<String> _movesUci = [];
   final List<String> _movesSan = [];
@@ -360,6 +361,13 @@ class _MatchScreenState extends State<MatchScreen> {
 
     final ok = _game.move({'from': from, 'to': to, 'promotion': ?promo});
     if (!ok) return;
+    if (SheccPrefs.hapticsEnabled.value) {
+      if (_game.in_check || _game.in_checkmate) {
+        HapticFeedback.heavyImpact();
+      } else {
+        HapticFeedback.lightImpact();
+      }
+    }
     final san = _game.getHistory().isNotEmpty ? _game.getHistory().last.toString() : uci;
 
     if (widget.mode == MatchMode.puzzle) {
@@ -742,6 +750,33 @@ class _MatchScreenState extends State<MatchScreen> {
     );
   }
 
+  ({String capturedText, int advantage}) _materialInfoFor(bool forWhite) {
+    final placement = _game.fen.split(' ').first;
+    final counts = <String, int>{
+      'P': 0, 'N': 0, 'B': 0, 'R': 0, 'Q': 0,
+      'p': 0, 'n': 0, 'b': 0, 'r': 0, 'q': 0,
+    };
+    for (final chCode in placement.split('')) {
+      if (counts.containsKey(chCode)) {
+        counts[chCode] = counts[chCode]! + 1;
+      }
+    }
+    final wMat = counts['P']! + counts['N']! * 3 + counts['B']! * 3 + counts['R']! * 5 + counts['Q']! * 9;
+    final bMat = counts['p']! + counts['n']! * 3 + counts['b']! * 3 + counts['r']! * 5 + counts['q']! * 9;
+    final adv = forWhite ? (wMat - bMat) : (bMat - wMat);
+    const startCounts = {'P': 8, 'N': 2, 'B': 2, 'R': 2, 'Q': 1};
+    const glyphs = {'Q': '♛', 'R': '♜', 'B': '♝', 'N': '♞', 'P': '♟'};
+    final buf = StringBuffer();
+    for (final k in const ['Q', 'R', 'B', 'N', 'P']) {
+      final oppKey = forWhite ? k.toLowerCase() : k;
+      final missing = (startCounts[k]! - (counts[oppKey] ?? 0)).clamp(0, 8);
+      for (var i = 0; i < missing; i++) {
+        buf.write(glyphs[k]);
+      }
+    }
+    return (capturedText: buf.toString(), advantage: adv > 0 ? adv : 0);
+  }
+
   Widget _buildPlayerStrip({required bool isTop}) {
     final showWhite = _flipped ? isTop : !isTop;
     String name;
@@ -765,6 +800,8 @@ class _MatchScreenState extends State<MatchScreen> {
     }
 
     final isActive = (showWhite && _game.turn == ch.Color.WHITE) || (!showWhite && _game.turn == ch.Color.BLACK);
+    final isLowTime = ms != null && ms < 20000 && _onlineStatus == 'ongoing';
+    final mat = _materialInfoFor(showWhite);
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
@@ -773,7 +810,7 @@ class _MatchScreenState extends State<MatchScreen> {
         color: SheccColors.bgPanel,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: isActive && _onlineStatus == 'ongoing' ? SheccColors.accentCyan : SheccColors.border,
+          color: isActive && _onlineStatus == 'ongoing' ? SheccColors.accentBlue : SheccColors.border,
         ),
       ),
       child: Row(
@@ -781,9 +818,22 @@ class _MatchScreenState extends State<MatchScreen> {
           SheccAvatar(username: name, avatarUrl: av, radius: 16),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              elo != null ? '$name ($elo)' : name,
-              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  elo != null ? '$name ($elo)' : name,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                ),
+                if (mat.capturedText.isNotEmpty || mat.advantage > 0)
+                  Text(
+                    mat.advantage > 0 ? '${mat.capturedText} +${mat.advantage}' : mat.capturedText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, color: SheccColors.textMuted),
+                  ),
+              ],
             ),
           ),
           if (_botThinking && !isActive && widget.mode == MatchMode.bot)
@@ -792,12 +842,20 @@ class _MatchScreenState extends State<MatchScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: isActive ? SheccColors.accentBlue.withValues(alpha: 0.25) : SheccColors.bgCard,
+                color: isLowTime
+                    ? SheccColors.dangerRed.withValues(alpha: 0.28)
+                    : (isActive ? SheccColors.accentBlue.withValues(alpha: 0.22) : SheccColors.bgCard),
                 borderRadius: BorderRadius.circular(8),
+                border: isLowTime ? Border.all(color: SheccColors.dangerRed) : null,
               ),
               child: Text(
                 _formatClock(ms),
-                style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w800, fontSize: 15),
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontWeight: FontWeight.w800,
+                  fontSize: 15,
+                  color: isLowTime ? SheccColors.dangerRed : SheccColors.textPrimary,
+                ),
               ),
             ),
         ],
@@ -847,34 +905,88 @@ class _MatchScreenState extends State<MatchScreen> {
   Widget _buildResultBanner() {
     final canReview = (widget.matchId != null || _savedBotGameId != null) && _reviewData == null;
     final targetId = widget.matchId ?? _savedBotGameId;
+    final oppMeta = widget.mode == MatchMode.online1v1
+        ? (_whiteMeta?['id'] == widget.currentUser['id'] ? _blackMeta : _whiteMeta)
+        : null;
+    final oppUsername = oppMeta?['username']?.toString();
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Result: $_result', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-                  Text('Ended by $_termination', style: const TextStyle(color: SheccColors.textMuted, fontSize: 12)),
-                ],
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Result: $_result', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                      Text('Ended by $_termination', style: const TextStyle(color: SheccColors.textMuted, fontSize: 12)),
+                    ],
+                  ),
+                ),
+                if (canReview && targetId != null)
+                  ElevatedButton.icon(
+                    onPressed: () async {
+                      setState(() => _reviewLoading = true);
+                      try {
+                        final r = await widget.api.reviewGame(targetId);
+                        if (mounted) setState(() => _reviewData = r);
+                      } finally {
+                        if (mounted) setState(() => _reviewLoading = false);
+                      }
+                    },
+                    icon: const Icon(Icons.auto_awesome, size: 16),
+                    label: const Text('Game Review'),
+                  ),
+              ],
             ),
-            if (canReview && targetId != null)
-              ElevatedButton.icon(
-                onPressed: () async {
-                  setState(() => _reviewLoading = true);
-                  try {
-                    final r = await widget.api.reviewGame(targetId);
-                    if (mounted) setState(() => _reviewData = r);
-                  } finally {
-                    if (mounted) setState(() => _reviewLoading = false);
-                  }
-                },
-                icon: const Icon(Icons.auto_awesome, size: 16),
-                label: const Text('Game Review'),
-              ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (oppUsername != null && oppUsername.isNotEmpty)
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      try {
+                        await widget.api.createChallenge(toUsername: oppUsername, timeControl: '180+0', rated: true);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Rematch challenge sent to $oppUsername!')),
+                          );
+                        }
+                      } catch (e) {
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Rematch failed: $e')));
+                        }
+                      }
+                    },
+                    icon: const Icon(Icons.replay, size: 16),
+                    label: const Text('Rematch'),
+                  ),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    String textToCopy = 'SHECC Game (${widget.title}) — Result: $_result ($_termination)\nMoves: ${_movesUci.join(' ')}';
+                    if (targetId != null) {
+                      try {
+                        final pgn = await widget.api.getGamePgn(targetId);
+                        if (pgn.isNotEmpty) textToCopy = pgn;
+                      } catch (_) {}
+                    }
+                    await Clipboard.setData(ClipboardData(text: textToCopy));
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('PGN / match summary copied!')),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.share_outlined, size: 16),
+                  label: const Text('Copy PGN'),
+                ),
+              ],
+            ),
           ],
         ),
       ),

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'screens/home_shell.dart';
 import 'services/api_client.dart';
+import 'services/shecc_prefs.dart';
 import 'theme.dart';
 
 void main() {
@@ -55,6 +56,7 @@ class _SheccAppState extends State<SheccApp> {
   }
 
   Future<void> _init() async {
+    await SheccPrefs.load();
     try {
       final ver = await _api.getAppVersion();
       final minVer = ver['min_version']?.toString() ?? '0.0.0';

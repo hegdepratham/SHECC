@@ -14,12 +14,22 @@ from .chess_services import analyze_game_moves, compute_rated_1v1_update
 from .models import Game, GameReview, User, utcnow
 
 
+SUPPORTED_TIME_CONTROLS: dict[str, tuple[int, int]] = {
+    "60+0": (60_000, 0),
+    "180+0": (180_000, 0),
+    "180+2": (180_000, 2_000),
+    "600+0": (600_000, 0),
+}
+
+
+def _parse_time_control(tc: str) -> tuple[int, int]:
+    if tc not in SUPPORTED_TIME_CONTROLS:
+        raise ValueError(f"Unsupported time control: {tc}")
+    return SUPPORTED_TIME_CONTROLS[tc]
+
+
 def _time_control_ms(tc: str) -> int:
-    if tc == "180+0":
-        return 180_000
-    if tc == "600+0":
-        return 600_000
-    raise ValueError(f"Unsupported time control: {tc}")
+    return _parse_time_control(tc)[0]
 
 
 class LiveMatchRoom:
@@ -51,9 +61,10 @@ class LiveMatchRoom:
         self.white_avatar = white_avatar
         self.black_avatar = black_avatar
 
-        base_ms = _time_control_ms(time_control)
+        base_ms, inc_ms = _parse_time_control(time_control)
         self.white_ms = base_ms
         self.black_ms = base_ms
+        self.increment_ms = inc_ms
         self.last_tick = time.monotonic()
 
         self.board = chess.Board()
@@ -424,6 +435,11 @@ class RealtimeHub:
                     return
 
                 room.board.push(mv)
+                if room.increment_ms > 0:
+                    if role == "white":
+                        room.white_ms += room.increment_ms
+                    else:
+                        room.black_ms += room.increment_ms
                 room.moves_uci.append(uci)
                 room.last_move = uci
                 room.draw_offer_by = None
