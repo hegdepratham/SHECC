@@ -301,11 +301,11 @@ def test_bot_ladder_ptm_isolation_and_game_review(tmp_path: Path) -> None:
     # Force-update gate: /app/version works, older X-Shecc-App-Version returns 426 Upgrade Required
     r_ver = client.get("/app/version")
     assert r_ver.status_code == 200
-    assert r_ver.json()["min_version"] == "3.4.0"
-    r_old = client.get("/bots", headers={"X-Shecc-App-Version": "3.3.0"})
+    assert r_ver.json()["min_version"] == "3.4.1"
+    r_old = client.get("/bots", headers={"X-Shecc-App-Version": "3.4.0"})
     assert r_old.status_code == 426
     assert "update_url" in r_old.json()
-    assert client.get("/bots", headers={"X-Shecc-App-Version": "3.4.0"}).status_code == 200
+    assert client.get("/bots", headers={"X-Shecc-App-Version": "3.4.1"}).status_code == 200
 
 
 def test_anti_inflation_elo_floor_and_acpl_cap() -> None:

@@ -14,7 +14,7 @@ class ApiException implements Exception {
 }
 
 class SheccApiClient {
-  static const String appVersion = '3.4.0';
+  static const String appVersion = '3.4.1';
   static const String _kBaseUrlKey = 'shecc_base_url';
   static const String _kTokenKey = 'shecc_jwt_token';
   static const FlutterSecureStorage _secureStorage = FlutterSecureStorage(

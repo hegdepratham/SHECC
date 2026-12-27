@@ -24,7 +24,7 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   // 0 = Home (Offline-First), 1 = Play (Online 1v1), 2 = Learn (DNA/Puzzles), 3 = Account
   int _tabIndex = 0;
   bool _oneHandMode = false;
@@ -48,10 +48,16 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadPublicData();
     if (widget.api.token != null) {
       _loadSignedInData();
     }
+    _startPolling();
+  }
+
+  void _startPolling() {
+    _pollTimer?.cancel();
     _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (widget.api.token != null) {
         widget.api.heartbeat();
@@ -61,7 +67,23 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _startPolling();
+      if (widget.api.token != null) {
+        _refreshChallengeData();
+      }
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _pollTimer?.cancel();
+      _pollTimer = null;
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
     _presenceSub?.cancel();
     _presenceWs?.sink.close();

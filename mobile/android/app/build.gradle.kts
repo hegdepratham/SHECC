@@ -38,6 +38,12 @@ android {
             isShrinkResources = true
         }
     }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 }
 
 kotlin {

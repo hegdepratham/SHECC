@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../services/api_client.dart';
+import '../services/local_stockfish.dart';
 import '../services/shecc_prefs.dart';
 import '../theme.dart';
 import '../widgets/chess_avatar.dart';
@@ -155,7 +156,12 @@ class _MatchScreenState extends State<MatchScreen> {
     if (widget.mode != MatchMode.analysis || _analyzingPos) return;
     setState(() => _analyzingPos = true);
     try {
-      final res = await widget.api.analyzePosition(fen: _game.fen, depth: 10);
+      final localRes = await LocalStockfishService.analysePosition(
+        fen: _game.fen,
+        depth: 12,
+        movetime: 450,
+      );
+      final res = localRes ?? await widget.api.analyzePosition(fen: _game.fen, depth: 10);
       if (!mounted) return;
       setState(() {
         _liveEvalCp = (res['eval_cp'] as num?)?.toDouble();
@@ -174,6 +180,9 @@ class _MatchScreenState extends State<MatchScreen> {
     _clockTimer?.cancel();
     _wsSub?.cancel();
     _channel?.sink.close();
+    if (widget.mode == MatchMode.analysis || widget.mode == MatchMode.reviewReplay || _reviewData != null) {
+      LocalStockfishService.stop();
+    }
     super.dispose();
   }
 
@@ -292,7 +301,8 @@ class _MatchScreenState extends State<MatchScreen> {
     try {
       final st = await widget.api.getMatchState(widget.reviewGameId!);
       final ucis = (st['moves_uci'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [];
-      final rev = await widget.api.reviewGame(widget.reviewGameId!);
+      final localRev = await LocalStockfishService.reviewGame(movesUci: ucis, depth: 10, movetimePerMove: 180);
+      final rev = localRev ?? await widget.api.reviewGame(widget.reviewGameId!);
       if (!mounted) return;
       _rebuildFromUcis(ucis, ucis.length);
       setState(() {
@@ -904,8 +914,8 @@ class _MatchScreenState extends State<MatchScreen> {
       );
 
   Widget _buildResultBanner() {
-    final canReview = (widget.matchId != null || _savedBotGameId != null) && _reviewData == null;
     final targetId = widget.matchId ?? _savedBotGameId;
+    final canReview = _reviewData == null && (targetId != null || _movesUci.isNotEmpty);
     final oppMeta = widget.mode == MatchMode.online1v1
         ? (_whiteMeta?['id'] == widget.currentUser['id'] ? _blackMeta : _whiteMeta)
         : null;
@@ -927,13 +937,19 @@ class _MatchScreenState extends State<MatchScreen> {
                     ],
                   ),
                 ),
-                if (canReview && targetId != null)
+                if (canReview)
                   ElevatedButton.icon(
                     onPressed: () async {
                       setState(() => _reviewLoading = true);
                       try {
-                        final r = await widget.api.reviewGame(targetId);
-                        if (mounted) setState(() => _reviewData = r);
+                        final localRev = await LocalStockfishService.reviewGame(
+                          movesUci: List<String>.from(_movesUci),
+                          depth: 10,
+                          movetimePerMove: 180,
+                          initialFen: widget.initialFen,
+                        );
+                        final r = localRev ?? (targetId != null ? await widget.api.reviewGame(targetId) : null);
+                        if (r != null && mounted) setState(() => _reviewData = r);
                       } catch (e) {
                         if (mounted) showCopyableError(context, 'Game Review Failed', e);
                       } finally {
